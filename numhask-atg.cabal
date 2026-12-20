@@ -75,6 +75,7 @@ library
     NumHask.ATG.Planar
     NumHask.ATG.PolyA
     NumHask.ATG.Position
+    NumHask.ATG.Pressure
     NumHask.ATG.Price
     NumHask.ATG.Rank
     NumHask.ATG.Restriction
@@ -211,6 +212,19 @@ executable example-value
   import: ghc-options-stanza
   default-language: GHC2024
   main-is: Example/Value.hs
+  hs-source-dirs: app
+  ghc-options:
+    -rtsopts
+
+  build-depends:
+    base >=4.20 && <5,
+    numhask >=0.14 && <0.15,
+    numhask-atg,
+
+executable example-pressure
+  import: ghc-options-stanza
+  default-language: GHC2024
+  main-is: Example/Pressure.hs
   hs-source-dirs: app
   ghc-options:
     -rtsopts

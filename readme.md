@@ -13,6 +13,7 @@ Arithmetic tensor geometry over `NumHask.Array`, with exact library witnesses an
 - `example-applications` covers Chapters 14–15's explicit inspection, repeated-block, parity and hidden-position tensors, exact local restrictions, shared-label gains, abc margins and toy parameter contradictions.
 - `example-value` covers Chapter 16's sparse value tensors, exact rational and prime-field label ranks, masked-digit gains, normalized excess and degree-pressure bounds.
 - `example-filtration` covers Chapter 17's vanishing-order means and truncations, fixed-line bounds, exact line and hyperbola orbit factors, and bidegree evaluation-grid ranks.
+- `example-pressure` illustrates pressure over cuts (BSD Definition 8.40) on a finite cut lattice: target penalties suppressing a cut, the convex piecewise-linear curve with optimiser ranks 0..3, zero-target truncation, rank-one tensor shift and a non-additive supermodular neutral degree.
 - `example-tensor-functionals` evaluates quantum functionals on exact published moment polytopes and fixed-support Strassen approximations for W, GHZ and Coppersmith–Winograd tensors against frozen SciPy oracles.
 - `example-adelic` checks rational product-formula values, primitive tensor heights, Smith-factor comparison, local advantages and placewise-choice budgets against independent Python `Decimal` expectations, including both finite and infinite `diag(1,p^m)` measurements.
 - `example-abc` checks coprime sums, exact radicals and logarithmic qualities against independent Python `Decimal` expectations, and retains the effective theorem's six-level threshold symbolically.
@@ -37,4 +38,4 @@ cabal run numhask-atg-axioma
 cabal run numhask-atg-examples-axioma
 ```
 
-The library runner checks the exact `NumHask.ATG` witnesses. The examples runner resolves all 22 executables with `cabal list-bin`, runs 54 passing and intentionally failing commands, and exits non-zero if any result contradicts its expectation.
+The library runner checks the exact `NumHask.ATG` witnesses. The examples runner resolves all 23 executables with `cabal list-bin`, runs 56 passing and intentionally failing commands, and exits non-zero if any result contradicts its expectation.

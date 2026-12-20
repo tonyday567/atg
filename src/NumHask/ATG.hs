@@ -11,6 +11,7 @@ module NumHask.ATG
     module NumHask.ATG.Rank,
     module NumHask.ATG.Price,
     module NumHask.ATG.Position,
+    module NumHask.ATG.Pressure,
     module NumHask.ATG.Compression,
     module NumHask.ATG.Measurement,
     module NumHask.ATG.Modular,
@@ -37,6 +38,7 @@ import NumHask.ATG.Modular
 import NumHask.ATG.Planar
 import NumHask.ATG.PolyA
 import NumHask.ATG.Position
+import NumHask.ATG.Pressure
 import NumHask.ATG.Price
 import NumHask.ATG.Rank
 import NumHask.ATG.Restriction

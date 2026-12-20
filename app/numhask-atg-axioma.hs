@@ -228,7 +228,8 @@ checks =
     Check "degree and pressure bounds expose all three affine slopes" (degreeRatioBound 2 == Just 1 && pressureSlope 0 0 == Just 0 && pressureSlope 0 2 == Just 3 && pressureSlope 4 2.5 == Just 1 && pressureCrossover 4 == Just 3 && isNothing (pressureSlope 4 3)),
     Check "order filtrations and truncation have the exact worked means" (filtrationDimensions [0, 0, 1, 3, 6] == Just [3, 2, 2, 1, 1, 1] && meanOrder [0, 0, 1, 3, 6] == Just 2 && cappedMeanOrder 3 [0, 0, 1, 3, 6] == Just (7 / 5) && survivingLineBound 5 6 == Just (6 / 5)),
     Check "line and hyperbola orbits have exact polynomial remainder tests" (vanishesOnLineOrbit 2 lineOrbitMultiple && not (vanishesOnLineOrbit 2 lineOrbitNonMultiple) && vanishesOnHyperbolaOrbit hyperbolaOrbitFactor && null (lineOrbitRemainder 2 (lineOrbitFactor 2))),
-    Check "bidegree evaluation rows and grids detect their full polynomial space" (evaluationRow 2 1 2 3 == Just [1, 3, 2, 6, 4, 12] && gridEvaluationCount 2 2 == Just 9 && gridEvaluationRank 2 2 (gridPoints 2 2) == Just 9 && gridEvaluationRank 2 2 (drop 1 (gridPoints 2 2)) == Just 8)
+    Check "bidegree evaluation rows and grids detect their full polynomial space" (evaluationRow 2 1 2 3 == Just [1, 3, 2, 6, 4, 12] && gridEvaluationCount 2 2 == Just 9 && gridEvaluationRank 2 2 (gridPoints 2 2) == Just 9 && gridEvaluationRank 2 2 (drop 1 (gridPoints 2 2)) == Just 8),
+    Check "pressure over cuts suppresses outside-target cuts and tracks optimiser ranks" (let d = atomicDegree [(0, -4), (1, -1), (2, 2)]; yCut = cut [0, 1, 2]; target = cut [0, 1] in pressureOverCuts d yCut [(target, 3 / 2)] (-1) == 0 && pressureOverCuts d yCut [] (-1) == 1 && pressureOverCuts d yCut [(target, 3 / 2)] 2 == 7 / 2 && maximisingCuts d yCut [(target, 3 / 2)] 2 == [cut [1, 2]] && isSupermodularOn (subcuts yCut) d)
   ]
 
 main :: IO ()

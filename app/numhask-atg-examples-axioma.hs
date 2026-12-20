@@ -50,6 +50,8 @@ oracles =
     oracle "example-filtration" "--mutant uncapped-order" Failure,
     oracle "example-filtration" "--mutant free-orbit" Failure,
     oracle "example-filtration" "--mutant short-grid" Failure,
+    oracle "example-pressure" "" Success,
+    oracle "example-pressure" "--mutant free-targets" Failure,
     oracle "example-tensor-functionals" "" Success,
     oracle "example-tensor-functionals" "--mutant uniform" Failure,
     oracle "example-tensor-functionals" "--mutant vertex" Failure,
