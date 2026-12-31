@@ -17,9 +17,10 @@
 -- via "Circuit.Shared"'s 'sharedBy' and a 'Schedule': the ledger order is
 -- chosen by the schedule and the price diverges between 'LeftFirst' and
 -- 'RightFirst' exactly where the interleaved bodies do not commute.
--- 'observeAt' checks spectral valuation behaviour at a chosen 'Cut' of a
--- step's data transition. 'knotCertStep' hides a diagonal channel with
--- "Circuit.Knot"'s 'Knot'.
+-- 'invariantAt' tests spectral invariance under an invertible local basis
+-- change at a fixed cut, 'observeDelta' reports the before/after price pair
+-- for a step that may change rank or move it between cuts, and 'knotCertStep'
+-- hides a diagonal channel with "Circuit.Knot"'s 'Knot'.
 module ATG.CertStep
   ( Cert,
     CertStep (..),
@@ -30,7 +31,8 @@ module ATG.CertStep
     scanCertStep,
     knotCertStep,
     CutObservation (..),
-    observeAt,
+    invariantAt,
+    observeDelta,
   )
 where
 
@@ -38,11 +40,12 @@ import ATG.Cut (Cut)
 import ATG.Price (Price (..), priceTensor)
 import ATG.Spectral (LawOps (..), Spectral (..))
 import ATG.Verdict (Verdict (..))
+import Circuit.Category ((.))
 import Circuit.Channel (Step (..))
 import Circuit.Knot (Knot (..))
 import Circuit.Shared (Schedule (..), sharedBy)
 import Data.These (These (..))
-import NumHask.Prelude
+import NumHask.Prelude hiding ((.))
 import Prelude qualified as P
 
 -- $setup
@@ -87,10 +90,11 @@ runCertStep (CertStep (Step f)) ledger s i =
 
 -- | Sequential composition of certified steps: the second body runs after
 -- the first on the threaded channel and interface, and their ledger updates
--- accumulate by the 'Price' monoid. Associative (up to 'Step' composition and
+-- accumulate by the 'Price' monoid. The underlying arrows compose via
+-- 'Circuit.Category.(.)'. Associative (up to arrow category composition and
 -- exact 'priceTensor' associativity).
 accrete :: CertStep ch1 ch2 a b -> CertStep ch2 ch3 b c -> CertStep ch1 ch3 a c
-accrete (CertStep (Step f)) (CertStep (Step g)) = CertStep (Step (\input -> g (f input)))
+accrete (CertStep (Step f)) (CertStep (Step g)) = CertStep (Step (g . f))
 
 -- | Fuse two steps sharing one body state @s@ and one certificate ledger,
 -- driven by a 'Schedule' on @s@ via 'Circuit.Shared.sharedBy'. The output
@@ -134,14 +138,27 @@ data CutObservation q
   | UnobservedCut Cut
   deriving (Eq, Show)
 
--- | Observe a step at a 'Cut': run the step once from initial ledger 'Price 0'
--- and the supplied initial state on @input@, evaluate spectral point @sp@ on
--- the observed cut flattenings of input and output, and test monotonicity of
--- the price @ζ(out) <= ζ(in)@ (cut/restriction may not increase this price).
--- 'Holds' carries @(ζ(in), ζ(out))@, 'Refuted' carries the pair when the price
--- grew (e.g. a cut change that exposes more rank), and 'Inconclusive' means
--- the cut could not split the input or output tensor.
-observeAt ::
+cutPrices ::
+  (Cut -> t -> Maybe v) ->
+  Cut ->
+  Spectral v q ->
+  ch ->
+  t ->
+  CertStep ch ch' t t ->
+  Maybe (q, q)
+cutPrices observe c sp initialState input (CertStep (Step f)) =
+  case (observe c input, observe c output) of
+    (Just mx, Just my) -> Just (spectralValue sp mx, spectralValue sp my)
+    _ -> Nothing
+  where
+    ((_, _), output) = f ((Price 0, initialState), input)
+
+-- | Invariance claim at a fixed 'Cut': run the step once from initial ledger
+-- 'Price 0' and the supplied initial state, and test @ζ(out) == ζ(in)@ at that
+-- cut (the claim for an invertible local basis change). 'Holds' or 'Refuted'
+-- carry @(ζ(in), ζ(out))@; 'Inconclusive' means the cut could not split the
+-- input or output tensor.
+invariantAt ::
   (Cut -> t -> Maybe v) ->
   Cut ->
   Spectral v q ->
@@ -149,13 +166,22 @@ observeAt ::
   t ->
   CertStep ch ch' t t ->
   Verdict (CutObservation q)
-observeAt observe c sp initialState input (CertStep (Step f)) =
-  case (observe c input, observe c output) of
-    (Just mx, Just my) ->
-      let vin = spectralValue sp mx
-          vout = spectralValue sp my
-          payload = ObservedPrices c vin vout
-       in if lawLeq (spectralOps sp) vout vin then Holds payload else Refuted payload
-    _ -> Inconclusive (UnobservedCut c)
-  where
-    ((_, _), output) = f ((Price 0, initialState), input)
+invariantAt observe c sp initialState input step = case cutPrices observe c sp initialState input step of
+  Nothing -> Inconclusive (UnobservedCut c)
+  Just (vin, vout) ->
+    let payload = ObservedPrices c vin vout
+     in if lawEq (spectralOps sp) vout vin then Holds payload else Refuted payload
+
+-- | Observed @(ζ(in), ζ(out))@ pair at a 'Cut' with no verdict attached, for a
+-- step that legitimately changes rank (a non-invertible restriction reducing
+-- price) or moves it between cuts (an axis relabelling). Returns 'Nothing'
+-- when the cut cannot split the input or output tensor.
+observeDelta ::
+  (Cut -> t -> Maybe v) ->
+  Cut ->
+  Spectral v q ->
+  ch ->
+  t ->
+  CertStep ch ch' t t ->
+  Maybe (q, q)
+observeDelta = cutPrices

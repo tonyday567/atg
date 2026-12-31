@@ -38,6 +38,7 @@ module ATG.Spectral
     LawCheck (..),
     checkLaw,
     checkLaws,
+    lawsVerdict,
     lawsHold,
     RationalMatrix,
     kronecker,
@@ -47,6 +48,7 @@ module ATG.Spectral
     archimedeanAbsolutePoint,
     pAdicAbsolutePoint,
     Claim (..),
+    RestrictionWitness (..),
     CutClaim (..),
     decide,
     priceSup,
@@ -239,6 +241,13 @@ allLeq ops xs ys = case (xs, ys) of
 checkLaws :: Spectral v q -> [(LawWitness v q, Verdict (LawCheck q))]
 checkLaws s = fmap (\w -> (w, checkLaw s w)) (spectralLaws s)
 
+-- | 'Verdict' summary of 'checkLaws': 'Holds' with all checked laws when every
+-- law holds, otherwise 'Refuted' with the failing witnesses.
+lawsVerdict :: Spectral v q -> Verdict [LawWitness v q]
+lawsVerdict s = case [w | (w, v) <- checkLaws s, not (isHolds v)] of
+  [] -> Holds (spectralLaws s)
+  failed -> Refuted failed
+
 -- | 'lawsHold' holds on every built-in valuation and fails on a tampered one.
 --
 -- >>> lawsHold matrixRankPoint && lawsHold archimedeanAbsolutePoint
@@ -246,7 +255,7 @@ checkLaws s = fmap (\w -> (w, checkLaw s w)) (spectralLaws s)
 -- >>> lawsHold matrixRankPoint {spectralValue = \m -> 2 * spectralValue matrixRankPoint m}
 -- False
 lawsHold :: Spectral v q -> Bool
-lawsHold s = all (isHolds . snd) (checkLaws s)
+lawsHold = isHolds . lawsVerdict
 
 -- | Rectangular matrix as rows of exact rationals.
 type RationalMatrix = [[Rational]]
@@ -368,13 +377,25 @@ absoluteSpectral name value scale =
   where
     pairs = [(2 / 3, -(3 / 5)), (9 / 4, 8 / 27), (-(5 / 2), 5 / 2)]
 
+-- | Caller-supplied linear restriction witness at a cut: multipliers @(U, V)@
+-- claiming @U * supplyFlat * V == targetFlat@. 'decide' verifies the exact
+-- matrix product before constructing 'Holds'.
+data RestrictionWitness = RestrictionWitness
+  { witnessCut :: Cut,
+    witnessLeft :: RationalMatrix,
+    witnessRight :: RationalMatrix
+  }
+  deriving (Eq, Show)
+
 -- | A restriction claim @S ↝ T@: supply tensor @S@ is claimed to restrict to
--- target tensor @T@. Monotonicity then requires @ζ(S) >= ζ(T)@ at every
--- spectral point, so one point with @ζ(T) > ζ(S)@ refutes the claim.
+-- target tensor @T@, optionally backed by cut-flattening witnesses in
+-- 'claimWitnesses'. Monotonicity requires @ζ(S) >= ζ(T)@ at every spectral
+-- point, so one point with @ζ(T) > ζ(S)@ refutes the claim.
 data Claim t = Claim
   { claimName :: String,
     claimSupply :: t,
-    claimTarget :: t
+    claimTarget :: t,
+    claimWitnesses :: [RestrictionWitness]
   }
   deriving (Eq, Show)
 
@@ -386,21 +407,23 @@ data CutClaim q
   deriving (Eq, Show)
 
 -- | Enumerate cuts and spectral points on a claim @S ↝ T@ and return ranked
--- verdicts: 'Refuted' verdicts (exhibited spectral obstructions with their
--- supply and target values) first, then 'Inconclusive' ones. An 'Inconclusive'
--- result either means this point is consistent with @S ↝ T@ (which is not a
--- construction of the restriction) or that the cut could not split the tensors.
+-- verdicts: 'Refuted' spectral obstructions first, then 'Holds' backed by a
+-- verified caller-supplied restriction witness, then 'Inconclusive' (no
+-- witness, a witness that fails exact verification, or an unsplittable cut).
 --
 -- >>> let supply = [[1, 1], [1, 1]] :: RationalMatrix
 -- >>> let target = [[1, 0], [0, 1]] :: RationalMatrix
--- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "rank obstruction" supply target))
+-- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "rank obstruction" supply target []))
 -- [Refuted ()]
--- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "rank consistent" target supply))
+-- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "rank consistent" target supply []))
 -- [Inconclusive ()]
+-- >>> let witness = RestrictionWitness (cut [0]) [[1, 0]] [[1], [0]]
+-- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "verified restriction" [[1, 0], [0, 1]] [[1]] [witness]))
+-- [Holds ()]
 decide ::
-  (Cut -> t -> Maybe v) ->
+  (Cut -> t -> Maybe RationalMatrix) ->
   [Cut] ->
-  [Spectral v q] ->
+  [Spectral RationalMatrix q] ->
   Claim t ->
   [Verdict (CutClaim q)]
 decide observe cuts points claim = sortOnPriority (concatMap perCut cuts)
@@ -411,12 +434,34 @@ decide observe cuts points claim = sortOnPriority (concatMap perCut cuts)
         let zs = spectralValue sp supplyMat
             zt = spectralValue sp targetMat
             payload = CutObserved c (spectralName sp) zs zt
-         in if lawLeq (spectralOps sp) zt zs then Inconclusive payload else Refuted payload
+            witnessed = any (\w -> witnessCut w == c && witnessVerifies w supplyMat targetMat) (claimWitnesses claim)
+         in if not (lawLeq (spectralOps sp) zt zs)
+              then Refuted payload
+              else if witnessed then Holds payload else Inconclusive payload
       _ -> Inconclusive (CutUnobservable c)
     sortOnPriority = sortOn priority
     priority (Refuted _) = 0 :: Int
     priority (Holds _) = 1
     priority (Inconclusive _) = 2
+
+witnessVerifies :: RestrictionWitness -> RationalMatrix -> RationalMatrix -> Bool
+witnessVerifies w supplyMat targetMat = case matMulMaybe (witnessLeft w) supplyMat >>= \us -> matMulMaybe us (witnessRight w) of
+  Just productMat -> productMat == targetMat
+  Nothing -> False
+
+matMulMaybe :: RationalMatrix -> RationalMatrix -> Maybe RationalMatrix
+matMulMaybe a b = case (a, b) of
+  (a0 : _, b0 : _) ->
+    let inner = length a0
+        colsB = length b0
+     in if inner == length b
+          && all (\r -> length r == inner) a
+          && all (\r -> length r == colsB) b
+          then
+            let cols = [[fromMaybe zero (indexAt row j) | row <- b] | j <- [0 .. colsB - 1]]
+             in Just [[sum (zipWith (*) row col) | col <- cols] | row <- a]
+          else Nothing
+  _ -> Nothing
 
 -- | Supremum of valuations over a supplied finite list of spectral points: a
 -- lower bound on the price when the points satisfy the spectral laws.

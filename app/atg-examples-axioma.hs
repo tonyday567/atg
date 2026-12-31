@@ -1,25 +1,23 @@
-{-# LANGUAGE ForeignFunctionInterface #-}
-
 module Main (main) where
 
-import Data.Bits (shiftR)
-import Foreign.C.String (CString, withCString)
-import Foreign.C.Types (CInt (..))
-import System.Exit (exitFailure)
-
-foreign import ccall unsafe "system" c_system :: CString -> IO CInt
+import Data.Char (isSpace)
+import Data.List (stripPrefix)
+import System.Directory (doesFileExist)
+import System.Environment (getArgs, lookupEnv)
+import System.Exit (ExitCode (..), exitFailure)
+import System.Process (readProcessWithExitCode)
 
 data Expect = Success | Failure
   deriving (Eq, Show)
 
 data Oracle = Oracle
   { executable :: String,
-    arguments :: String,
+    arguments :: [String],
     expectation :: Expect
   }
 
 oracle :: String -> String -> Expect -> Oracle
-oracle = Oracle
+oracle name argLine expect = Oracle name (words argLine) expect
 
 oracles :: [Oracle]
 oracles =
@@ -85,23 +83,87 @@ oracles =
     oracle "example-succinct-cook-levin" "--mutant unsorted" Failure
   ]
 
-commandFor :: Oracle -> String
-commandFor o = "\"$(cabal list-bin " <> executable o <> ")\" " <> arguments o
+trim :: String -> String
+trim = reverse . dropWhile isSpace . reverse . dropWhile isSpace
 
-runOracle :: Oracle -> IO Bool
-runOracle o = do
-  let command = commandFor o
-  putStrLn ("RUN " <> command)
-  status <- withCString command c_system
-  let code = if status == 0 then 0 else fromIntegral (status `shiftR` 8) :: Int
-      ok = if expectation o == Success then code == 0 else code /= 0
-  putStrLn ((if ok then "PASS " else "FAIL ") <> executable o <> " " <> arguments o <> " · exit " <> show code <> " · expected " <> show (expectation o))
-  pure ok
+builddirFlags :: [String] -> Maybe String -> [String]
+builddirFlags args envBuilddir = case (flagFromArgs args, envBuilddir) of
+  (Just dir, _) -> ["--builddir=" <> dir]
+  (Nothing, Just dir) -> ["--builddir=" <> dir]
+  (Nothing, Nothing) -> []
+  where
+    flagFromArgs [] = Nothing
+    flagFromArgs (a : rest)
+      | a == "--builddir" = case rest of
+          d : _ -> Just d
+          [] -> Nothing
+      | Just d <- stripPrefix "--builddir=" a = Just d
+      | otherwise = flagFromArgs rest
+
+resolveBin :: [String] -> String -> IO (Either String FilePath)
+resolveBin listBinFlags exe = do
+  (code, out, err) <- readProcessWithExitCode "cabal" (["list-bin"] <> listBinFlags <> [exe]) ""
+  path <- case lines out of
+    (p : _) -> pure (trim p)
+    [] -> pure ""
+  if code /= ExitSuccess || null path
+    then pure (Left ("cabal list-bin failed (exit " <> show code <> "): " <> trim (err <> " " <> out)))
+    else do
+      exists <- doesFileExist path
+      if exists then pure (Right path) else pure (Left ("resolved path does not exist: " <> path))
+
+data Outcome = Behaved | Contradicted | MissingBinary String
+  deriving (Eq, Show)
+
+runOracle :: [(String, Either String FilePath)] -> Oracle -> IO Outcome
+runOracle cache o = do
+  let exe = executable o
+      args = arguments o
+      label = unwords (exe : args)
+  resolution <- case lookup exe cache of
+    Just r -> pure r
+    Nothing -> pure (Left "executable not in resolved set")
+  case resolution of
+    Left reason -> do
+      putStrLn ("MISSING " <> label <> " · " <> reason)
+      pure (MissingBinary reason)
+    Right path -> do
+      (code, out, err) <- readProcessWithExitCode path args ""
+      let ok = case (expectation o, code) of
+            (Success, ExitSuccess) -> True
+            (Failure, ExitFailure _) -> True
+            _ -> False
+          codeNum = case code of
+            ExitSuccess -> 0 :: Int
+            ExitFailure n -> n
+      putStrLn ((if ok then "PASS " else "FAIL ") <> label <> " · exit " <> show codeNum <> " · expected " <> show (expectation o))
+      if ok
+        then pure Behaved
+        else do
+          putStr (unlines ["  output: " <> line | line <- lines out])
+          putStr (unlines ["  stderr: " <> line | line <- lines err])
+          pure Contradicted
 
 main :: IO ()
 main = do
-  results <- mapM runOracle oracles
-  let failures = length (filter not results)
-  if failures == 0
+  cliArgs <- getArgs
+  envBuilddir <- lookupEnv "CABAL_BUILDDIR"
+  let listBinFlags = builddirFlags cliArgs envBuilddir
+  exePaths <- mapM (\exe -> (exe,) <$> resolveBin listBinFlags exe) uniqueExeNames
+  results <- mapM (runOracle exePaths) oracles
+  let missingCount = length [() | MissingBinary _ <- results]
+      contradictedCount = length [() | Contradicted <- results]
+  if missingCount == 0 && contradictedCount == 0
     then putStrLn ("🟢 " <> show (length oracles) <> " oracle commands behaved as expected")
-    else putStrLn ("🔴 " <> show failures <> " oracle commands contradicted their expectation") >> exitFailure
+    else do
+      putStrLn
+        ( "🔴 "
+            <> show missingCount
+            <> " oracle commands unresolved (missing binaries, a build/builddir issue — not contradictions), "
+            <> show contradictedCount
+            <> " oracle commands contradicted their expectation"
+        )
+      exitFailure
+  where
+    uniqueExeNames = foldl insertUnique [] (fmap executable oracles)
+    insertUnique acc x = if x `elem` acc then acc else acc <> [x]

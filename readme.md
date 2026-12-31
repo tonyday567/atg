@@ -1,6 +1,6 @@
 # atg
 
-Arithmetic tensor geometry over `NumHask.Array`, with exact library witnesses and executable examples. The examples use NumHask directly; they do not depend on circuits.
+Arithmetic tensor geometry over `NumHask.Array`, with exact library witnesses and executable examples. The library includes `ATG.CertStep`, a certified-step layer built on `circuits` (`Step`, `sharedBy`, `Knot`), so `circuits` is a library dependency; most examples use NumHask and `atg` directly.
 
 ## Examples
 
@@ -19,6 +19,7 @@ Arithmetic tensor geometry over `NumHask.Array`, with exact library witnesses an
 - `example-abc` checks coprime sums, exact radicals and logarithmic qualities against independent Python `Decimal` expectations, and retains the effective theorem's six-level threshold symbolically.
 - `example-exponential-ring` checks canonical free exponential-ring laws, keeps Terza's two quotient relations nonzero freely, and verifies both under their complex interpretation.
 - `example-asymptotic-restriction` screens quantum-function inequalities in both directions, certifying the GHZ/W obstruction and T10/T11 incomparability while reporting an unobstructed finite sample as inconclusive.
+- `example-frobenius` checks exact Euler truncations, genus-one purity certificates and Newton–Hodge comparisons with three-way verdicts (`ATG.Laurent`, `ATG.Weil`, `ATG.NewtonHodge`).
 - `example-beal` reproduces the bounded perfect-power search in Lemma 2.1 of *Beal's conjecture and primes of order three*. The default uses an independently checked small bound; `--full` runs the published bound below 2^57.
 - `example-spectral-height` evaluates the same paper's two frequency profiles, exact scalar contacts, archimedean kernels and logarithmic height-offset identities through `ATG.Measurement`.
 - `example-euclidean-crossing` checks direct-sum cut ranks and an exact integer crossing identity from *Euclidean geometry in the asymptotic spectrum of tensors*, with separate asymptotic price calculations.
@@ -38,4 +39,4 @@ cabal run atg-axioma
 cabal run atg-examples-axioma
 ```
 
-The library runner checks the exact `ATG` witnesses. The examples runner resolves all 23 executables with `cabal list-bin`, runs 56 passing and intentionally failing commands, and exits non-zero if any result contradicts its expectation.
+The library runner checks the exact `ATG` witnesses. The examples runner resolves all 24 executables with `cabal list-bin` (honouring `--builddir` or `CABAL_BUILDDIR`), runs 60 passing and intentionally failing commands, and exits non-zero if any result contradicts its expectation or if binaries cannot be resolved — reported separately as `MISSING` rather than as oracle contradictions.

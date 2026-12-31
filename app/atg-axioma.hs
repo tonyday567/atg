@@ -265,7 +265,7 @@ decideResults =
     someSplitRows
     [cut [0], cut [3]]
     [matrixRankPoint]
-    (Claim "rank-one supply cannot restrict to diagonal" (SomeTensor decideSupplyTensor) (SomeTensor decideTargetTensor))
+    (Claim "rank-one supply cannot restrict to diagonal" (SomeTensor decideSupplyTensor) (SomeTensor decideTargetTensor) [])
 
 supportPolytopeCheck :: MomentPolytope Double
 supportPolytopeCheck =
@@ -323,6 +323,18 @@ scheduleRightFirst = Schedule (\s -> (s, Both RightFirst))
 sharedRunLeft, sharedRunRight :: (Price, Int, These String String)
 sharedRunLeft = runCertStep (sharedCert scheduleLeftFirst sharedCertL sharedCertR) (Price 0) 1 (2, 3)
 sharedRunRight = runCertStep (sharedCert scheduleRightFirst sharedCertL sharedCertR) (Price 0) 1 (2, 3)
+
+ledgerBitsRun :: CertStep Int Int (Int, Int) (These String String) -> Rational
+ledgerBitsRun step = case runCertStep step (Price 0) 1 (2, 3) of
+  (c, _, _) -> priceBits c
+
+nonCommLeftBits, nonCommRightBits, nonCommGap, familyLedgerSpread :: Rational
+nonCommLeftBits = ledgerBitsRun (sharedCert scheduleLeftFirst sharedCertL sharedCertR)
+nonCommRightBits = ledgerBitsRun (sharedCert scheduleRightFirst sharedCertL sharedCertR)
+nonCommGap = abs (nonCommLeftBits - nonCommRightBits)
+familyLedgerSpread = maximum bits - minimum bits
+  where
+    bits = [ledgerBitsRun (sharedCert sched sharedCertL sharedCertR) | sched <- [scheduleLeftFirst, scheduleRightFirst, Schedule (\s -> (s, PickL)), Schedule (\s -> (s, PickR))]]
 
 swapAxes01 :: F.Array '[2, 2, 2] Rational -> F.Array '[2, 2, 2] Rational
 swapAxes01 arr = F.tabulate entry
@@ -443,9 +455,17 @@ checks =
     Check "sharedCert reproduces both sharedBy orderings on state and outputs and shows the price gap" (case (sharedRunLeft, sharedRunRight) of ((cL, sL, oL), (cR, sR, oR)) -> (sL, oL) == sharedBy scheduleLeftFirst plainSharedL plainSharedR (1, (2, 3)) && (sR, oR) == sharedBy scheduleRightFirst plainSharedL plainSharedR (1, (2, 3)) && sL == 9 && sR == 5 && priceBits cL == 7 && priceBits cR == 5),
     Check "sharedCert of commuting adders with constant deltas has zero price gap across orders" (let commA = mkCertStep (\s x -> (s + x, Price 1, "a")); commB = mkCertStep (\s y -> (s + y, Price 2, "b")); (cL, sL, _) = runCertStep (sharedCert scheduleLeftFirst commA commB) (Price 0) 5 (2, 7); (cR, sR, _) = runCertStep (sharedCert scheduleRightFirst commA commB) (Price 0) 5 (2, 7) in sL == sR && priceBits cL == priceBits cR && priceBits cL == 3),
     Check "knotCertStep hides the diagonal channel as a Knot and runs via Circuit.Syntax.run" (CS.run (knotCertStep (mkCertStep (\s i -> (i : s, Price 0, take 3 s)))) (7 :: Int) == [7, 7, 7]),
-    Check "observeAt witnesses cut-rank invariance under an invertible LocalMaps basis change" (observedValues (observeAt splitCutRows (cut [0]) matrixRankPoint () invarianceTensor basisChangeCertStep) == Just (1, 1) && observedValues (observeAt splitCutRows (cut [1]) matrixRankPoint () invarianceTensor basisChangeCertStep) == Just (2, 2)),
-    Check "observeAt refutes monotonicity at a fixed cut under an axis swap exposing higher cut rank" (observedValues (observeAt splitCutRows (cut [0]) matrixRankPoint () invarianceTensor swapCertStep) == Just (1, 2) && isRefuted (observeAt splitCutRows (cut [0]) matrixRankPoint () invarianceTensor swapCertStep)),
-    Check "observeAt witnesses price reduction under a non-invertible restriction and Inconclusive on a bad cut" (observedValues (observeAt splitCutRows (cut [0]) matrixRankPoint () sharedLabel projectCertStep) == Just (2, 1) && isUnobservedCut (observeAt splitCutRows (cut [9]) matrixRankPoint () invarianceTensor basisChangeCertStep))
+    Check "invariantAt witnesses cut-rank invariance under an invertible LocalMaps basis change" (invariantAt splitCutRows (cut [0]) matrixRankPoint () invarianceTensor basisChangeCertStep == Holds (ObservedPrices (cut [0]) 1 1) && invariantAt splitCutRows (cut [1]) matrixRankPoint () invarianceTensor basisChangeCertStep == Holds (ObservedPrices (cut [1]) 2 2) && isUnobservedCut (invariantAt splitCutRows (cut [9]) matrixRankPoint () invarianceTensor basisChangeCertStep)),
+    Check "invariantAt refutes a non-invertible restriction where rank drops (invariance mutant)" (observedValues (invariantAt splitCutRows (cut [0]) matrixRankPoint () sharedLabel projectCertStep) == Just (2, 1) && isRefuted (invariantAt splitCutRows (cut [0]) matrixRankPoint () sharedLabel projectCertStep)),
+    Check "observeDelta records non-invertible price reduction without a Refuted verdict and Nothing on a bad cut" (observeDelta splitCutRows (cut [0]) matrixRankPoint () sharedLabel projectCertStep == Just (2, 1) && observeDelta splitCutRows (cut [9]) matrixRankPoint () invarianceTensor basisChangeCertStep == Nothing),
+    Check "axis swap at a fixed cut is a cut change that moves price from cut 1 to cut 0 via observeDelta" (case (observeDelta splitCutRows (cut [0]) matrixRankPoint () invarianceTensor swapCertStep, splitCutRows (cut [1]) invarianceTensor) of (Just (vin0, vout0), Just movedFromCut1) -> (vin0, vout0) == (1, 2) && vout0 == spectralValue matrixRankPoint movedFromCut1; _ -> False),
+    Check "decide constructs Holds on a verified restriction witness and ranks Holds between Refuted and Inconclusive" (case decide (\_ m -> Just m) [cut [1], cut [0]] [matrixRankPoint] (Claim "verified cut restriction" [[1, 0], [0, 1]] [[1]] [RestrictionWitness (cut [0]) [[1, 0]] [[1], [0]]]) of [Holds (CutObserved cH _ zs zt), Inconclusive (CutObserved cI _ _ _)] -> cH == cut [0] && (zs, zt) == (2, 1) && cI == cut [1]; _ -> False),
+    Check
+      "decide witness mutant (wrong multiplier product or rank-increasing target) never constructs Holds"
+      ((not (any isHolds (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "bad witness" [[1, 0], [0, 1]] [[1]] [RestrictionWitness (cut [0]) [[0, 0]] [[1], [0]]])))) && (not (any isHolds (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "witness cannot override refutation" [[1]] [[1, 0], [0, 1]] [RestrictionWitness (cut [0]) [[1], [0]] [[1, 0]]]))))),
+    Check
+      "non-commuting pair observed price gap is a strict lower bound on full family price spread and mutant sum fails"
+      (nonCommGap == 2 && nonCommGap < familyLedgerSpread && nonCommLeftBits + nonCommRightBits > familyLedgerSpread)
   ]
 
 main :: IO ()
