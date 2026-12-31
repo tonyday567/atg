@@ -9,14 +9,18 @@
 -- @prod_{p <= infinity} |x|_p = 1@ on @Q^×@.
 --
 -- Validity boundary ⟜ these are absolute values on the scalar field with
--- ordinary addition. They do not, without a tensor norm and a tensor
--- restriction preorder, become Strassen spectral points on tensors; the
--- arithmetic-to-tensor bridge is a theorem to state, not a metaphor to assert.
--- The constructors here are exact or logarithmic examples of the library's
--- weaker scalar interface, with explicitly supplied restriction and height
--- witnesses. Product sums, placewise minima and budget checks are computed
--- finite witnesses over supplied scalars, not universal statements about the
--- full spectrum.
+-- ordinary addition: the weaker scalar-domain interface with explicitly
+-- supplied restriction witnesses. They are not Strassen spectral points on
+-- tensors, and no arithmetic-to-tensor bridge is claimed or aimed at. The
+-- finite certificate reading is local: p-adic values are exact rationals and
+-- log norms, heights and budgets are finite witnesses over supplied scalars,
+-- not universal laws about the full spectrum.
+--
+-- Oracle ledger ⟜ A1–A6 and B1 in /home/tony/coffee/loom/atg-oracle-ledger.md.
+-- A1, A2, A4 and A5 are witnessed by doctests/examples in the tree; A3 was a
+-- check-title-only gap at ledger time, and the 'pAdicAbsolute' doctest below
+-- supplies a concrete scalar ultrametric witness; A6/B1 is the deliberate
+-- scalar-domain boundary stated here.
 module ATG.Adelic
   ( Place (..),
     ScalarLocal (..),
@@ -103,7 +107,8 @@ primeExponents value
 
 -- | Local logarithmic absolute values over Q, with unit weights at every place.
 -- The logarithmic norms are natural logarithms and satisfy
--- @sum_v log |x|_v = 0@ for every nonzero rational by the product formula.
+-- @sum_v log |x|_v = 0@ for every nonzero rational by the product formula
+-- (oracle ledger A5).
 --
 -- >>> fmap (\locals -> abs (scalarProductSum locals) < 1e-12) (scalarLocals 30)
 -- Just True
@@ -111,8 +116,9 @@ scalarLocals :: Integer -> Maybe (NonEmpty ScalarLocal)
 scalarLocals value = scalarRatioLocals value 1
 
 -- | Rational scalar local values, including negative exponents from the
--- denominator. This is the product-formula witness on @Q^×@: the natural-log
--- norms at all places sum to zero, up to floating-point representation.
+-- denominator. This is the product-formula witness on @Q^×@ (oracle ledger
+-- A5): the natural-log norms at all places sum to zero, up to floating-point
+-- representation.
 --
 -- >>> fmap (\locals -> abs (scalarProductSum locals) < 1e-12) (scalarRatioLocals (-45) 28)
 -- Just True
@@ -136,8 +142,8 @@ scalarRatioLocals num den = Just $ ScalarLocal Infinity infinityLog :| finiteEnt
       | a + b == 0 = mergeFactors rest rest'
       | otherwise = (p, a + b) : mergeFactors rest rest'
 
--- | Sum the local logarithmic norms. The product formula says this is zero on
--- @Q^×@ up to floating-point representation.
+-- | Sum the local logarithmic norms. The product formula (oracle ledger A5)
+-- says this is zero on @Q^×@ up to floating-point representation.
 --
 -- >>> fmap (\total -> abs total < 1e-12) (scalarProductSum <$> scalarLocals 5)
 -- Just True
@@ -145,7 +151,8 @@ scalarProductSum :: NonEmpty ScalarLocal -> Double
 scalarProductSum = sum . fmap scalarLogNorm
 
 -- | Multiply every local log norm by a common scalar weight. When the supplied
--- locals satisfy the product formula, so does any common rescaling.
+-- locals satisfy the product formula (oracle ledger A5), so does any common
+-- rescaling.
 --
 -- >>> fmap (\locals -> abs (scalarProductSum (scaleScalarLocals 2.5 locals)) < 1e-12) (scalarLocals 12)
 -- Just True
@@ -190,7 +197,7 @@ diagonalAdelic p m lambda
 scalarProductSumBits :: NonEmpty ScalarLocal -> Double
 scalarProductSumBits locals = scalarProductSum locals / log 2
 
--- | The exact exponent of a prime in a nonzero rational.
+-- | The exact exponent of a prime in a nonzero rational (oracle ledger A4).
 --
 -- >>> pAdicValuation 2 (1 / 8)
 -- Just (-3)
@@ -209,9 +216,12 @@ pAdicValuation p value
     factorExponent = fromMaybe 0 . lookup p . primeExponents
 
 -- | Exact rational p-adic absolute value @|x|_p = p^(-v_p(x))@, with @|0|_p = 0@.
--- Returns 'Nothing' when the modulus is not prime. Exact arithmetic witnesses
--- multiplicativity @|x y|_p = |x|_p |y|_p@ and the ultrametric inequality
--- @|x + y|_p <= max |x|_p |y|_p@ on the scalar domain.
+-- Returns 'Nothing' when the modulus is not prime. Oracle ledger A1, A2, A3
+-- and A4: exact arithmetic witnesses multiplicativity
+-- @|x y|_p = |x|_p |y|_p@ and the ultrametric inequality
+-- @|x + y|_p <= max |x|_p |y|_p@ on the scalar domain. The ledger's A3 gap
+-- (ultrametricity appeared only as a check title with no @|x+y|_p <= max@
+-- test) is witnessed by the final concrete doctest here.
 --
 -- >>> pAdicAbsolute 2 (1 / 8)
 -- Just (8 :% 1)
@@ -238,7 +248,8 @@ pAdicAbsolute p value
       | e >= 0 = 1 / fromInteger (p P.^ e)
       | otherwise = fromInteger (p P.^ negate e)
 
--- | Base-two logarithm of a rational's p-adic absolute value.
+-- | Base-two logarithm of a rational's p-adic absolute value
+-- (oracle ledger A4).
 --
 -- >>> pAdicLogNormBits 2 (1 / 8)
 -- Just 3.0
@@ -290,7 +301,7 @@ tensorHeightBits values = case primitiveFrobeniusSquared values of
 -- | A tensor's Frobenius norm at infinity or maximum entry norm at a finite
 -- place. This is a tensor-height construction over the rational scalar domain,
 -- not a Strassen spectral point on an abstract tensor: no tensor product norm
--- or restriction preorder is supplied here.
+-- or restriction preorder is supplied here (oracle ledger A6/B1).
 data TensorLocal = TensorLocal
   { tensorPlace :: Place,
     tensorLogNorm :: Double

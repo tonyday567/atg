@@ -26,6 +26,14 @@
 -- a 'Holds' verdict from 'certifyEuler' certifies agreement only over the
 -- supplied oracle, and the computed series running out yields 'Inconclusive'
 -- at the first missing index.
+--
+-- Oracle ledger ⟜ L1–L5 in /home/tony/coffee/loom/atg-oracle-ledger.md.
+-- L1/L3 are witnessed by the exact reciprocal/log-form doctests and examples;
+-- L2 by 'newtonPowerSums'; L4 was a gap at ledger time because only unit
+-- factors @[1,-1]@ were tested, and the non-unit factor doctest in
+-- 'eulerCoefficients' below witnesses coprime multiplicativity; L5 is
+-- witnessed by 'certifyEuler' (short computed series 'Inconclusive') with the
+-- missing-place zero-coefficient caveat documented below.
 module ATG.Laurent
   ( Laurent,
     laurent,
@@ -124,7 +132,8 @@ evaluateAt x l = P.foldl (\acc (e, c) -> acc + c * power e) zero (termsL l)
       | otherwise = one / P.foldl (*) one (P.replicate (negate e) x)
 
 -- | Coefficients of the reciprocal of @1 + a_1 X + a_2 X^2 + ...@ as a power
--- series, truncated after @n@ terms, in exact rational arithmetic.
+-- series, truncated after @n@ terms, in exact rational arithmetic (oracle
+-- ledger L1, L3).
 --
 -- >>> inverseSeries [1, -5, 6] 4
 -- [1 :% 1,5 :% 1,19 :% 1,65 :% 1]
@@ -175,17 +184,19 @@ log2Floor n = if n < 2 then 0 else 1 + log2Floor (n `P.div` 2)
 -- places supplied. A place of norm @p@ contributes its reciprocal series
 -- coefficient @b_k@ at the index @p^k@, and the coefficient of @n@ is the
 -- product over the primes dividing @n@. This is divisor convolution over the
--- supplied places, so the coefficients are multiplicative on coprime indices.
--- Places not supplied are absent from the product (their coefficients are
--- zero), so the result is an honest truncation, not a completed Euler product;
--- incomplete prime coverage is not authoritative. 'certifyEuler' must be given
--- an oracle over the same prime set (or a larger limit) to interpret a
--- disagreement correctly.
+-- supplied places, so the coefficients are multiplicative on coprime indices
+-- (oracle ledger L4). Places not supplied are absent from the product (their
+-- coefficients are zero), so the result is an honest truncation, not a
+-- completed Euler product; incomplete prime coverage is not authoritative.
+-- 'certifyEuler' must be given an oracle over the same prime set (or a larger
+-- limit) to interpret a disagreement correctly.
 --
 -- >>> eulerCoefficients [LocalFactor 2 [1, -1], LocalFactor 3 [1, -1]] 6
 -- [(1,1 :% 1),(2,1 :% 1),(3,1 :% 1),(4,1 :% 1),(5,0 :% 1),(6,1 :% 1)]
 -- >>> eulerCoefficients [LocalFactor 2 [1, -2], LocalFactor 3 [1, -3]] 6
 -- [(1,1 :% 1),(2,2 :% 1),(3,3 :% 1),(4,4 :% 1),(5,0 :% 1),(6,6 :% 1)]
+-- >>> (lookup 2 (eulerCoefficients [LocalFactor 2 [1, -2], LocalFactor 3 [1, -3]] 6), lookup 3 (eulerCoefficients [LocalFactor 2 [1, -2], LocalFactor 3 [1, -3]] 6), lookup 6 (eulerCoefficients [LocalFactor 2 [1, -2], LocalFactor 3 [1, -3]] 6))
+-- (Just (2 :% 1),Just (3 :% 1),Just (6 :% 1))
 eulerCoefficients :: [LocalFactor] -> Integer -> [(Integer, Rational)]
 eulerCoefficients factors limit = [(n, productOf n) | n <- [1 .. limit]]
   where
@@ -200,7 +211,9 @@ eulerCoefficients factors limit = [(n, productOf n) | n <- [1 .. limit]]
 -- identities. The input is the ascending coefficient list @[1, q_1 .. q_d]@ of
 -- @Q(X) = prod_i (1 - alpha_i X)@, so @p_k = sum_i alpha_i^k@. These are the
 -- coefficients of the log-form Euler product @exp (sum_k p_k X^k / k)@.
--- The source identity is @k e_k = sum_{i=1..k} (-1)^(i-1) p_i e_{k-i}@.
+-- The source identity is @k e_k = sum_{i=1..k} (-1)^(i-1) p_i e_{k-i}@
+-- (oracle ledger L1, L2, L3); the elementary-symmetric side is carried by the
+-- sign convention @q_k = (-1)^k e_k@.
 --
 -- >>> newtonPowerSums [1, -5, 6] 4
 -- [5 :% 1,13 :% 1,35 :% 1,97 :% 1]
@@ -216,7 +229,8 @@ newtonPowerSums qs n = P.take n (map p [1 ..])
 -- | The exponential of a power series @exp (sum_{k>=1} c_k X^k)@, truncated
 -- after @n@ terms, by the recurrence @m e_m = sum_{k=1..m} k c_k e_{m-k}@.
 -- With @c_k = p_k / k@ this reproduces 'inverseSeries' exactly, the
--- coefficient-level bridge to @prod_i (1 - alpha_i X)^(-1)@.
+-- coefficient-level bridge to @prod_i (1 - alpha_i X)^(-1)@ (oracle ledger
+-- L1, L3).
 --
 -- >>> expSeries [1, 1] 4
 -- [1 :% 1,1 :% 1,3 :% 2,7 :% 6]
@@ -234,8 +248,12 @@ expSeries cs n = P.take n (map e [0 ..])
 -- computed terms before the oracle is settled returns 'Inconclusive' with the
 -- first missing index; full agreement returns 'Holds' with the count of oracle
 -- entries certified. The verdict is only as broad as the supplied oracle and
--- prime coverage; incomplete prime coverage of the full product is
--- 'Inconclusive', not an authoritative claim about the completed L-function.
+-- prime coverage (oracle ledger L5): incomplete prime coverage of the full
+-- product is 'Inconclusive' as a claim about the complete L-function, not an
+-- authoritative claim about it. Because a missing prime place contributes zero,
+-- comparing a truncated product against an oracle expecting a nonzero
+-- coefficient at that place yields 'Refuted' at the first affected index; that
+-- is a coverage failure, not a completed-product counterexample.
 --
 -- >>> certifyEuler [(1, 1), (2, 1)] [(1, 1), (2, 1)]
 -- Holds 2

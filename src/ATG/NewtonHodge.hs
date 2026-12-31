@@ -25,7 +25,20 @@
 -- procedure, not Mazur's theorem: the inputs are not verified to be the Newton
 -- polygon of an F-crystal nor the Hodge polygon of its Hodge filtration. The
 -- pressure/slope-is-rank reading stays an internal analogy until independently
--- sourced.
+-- sourced. Finite certificate reading ⟜ integer coefficients give rational
+-- valuations and slopes, and the comparison is exact rational arithmetic.
+--
+-- Oracle ledger ⟜ N1–N7 in /home/tony/coffee/loom/atg-oracle-ledger.md.
+-- N1 (lower hull) is witnessed by the polygon doctests; N4 (ordinary and
+-- supersingular slopes) has slope witnesses and the @hodgePolygon [1,1]@
+-- doctest below supplies the missing supersingular Hodge polygon; N3 is the
+-- deliberate hand-supplied comparison boundary above; N7 is the deliberate
+-- pressure/slope-is-rank analogy boundary. N2 (root valuations as negative
+-- slopes with multiplicity), N5 (supersingular iff @a_p = 0@ over @F_p@,
+-- @p >= 5@) and N6 (Casselman product slope concatenation as an operation) are
+-- gaps at ledger time: no root-valuation map, supersingular predicate or
+-- product-slope operation exists here. The product-polynomial doctest below is
+-- a concrete slope witness for N6, not a new operation.
 module ATG.NewtonHodge
   ( Polygon,
     newtonPolygon,
@@ -72,7 +85,10 @@ lowerHull points = reverse (P.foldl push [] (sortOn fst points))
 -- | The Newton polygon of an integer polynomial, given ascending coefficients.
 -- Zero coefficients are skipped; an all-zero polynomial yields an empty polygon.
 -- Its slopes are the negatives of the root valuations with multiplicity; the
--- lower hull is the exact source object of Casselman Theorem 2.1.
+-- lower hull is the exact source object of Casselman Theorem 2.1 (oracle ledger
+-- N1). Oracle ledger N2 gap: no function here maps a slope segment to a root
+-- valuation or reports multiplicity, so the negative-valuation reading is a
+-- gate statement, not a witness.
 --
 -- >>> newtonPolygon 5 [1, -2, 5]
 -- [(0,0 :% 1),(1,0 :% 1),(2,1 :% 1)]
@@ -86,12 +102,16 @@ newtonPolygon p coefficients =
 
 -- | The Hodge polygon from a multiplicity list: weight @w_i@ contributes a
 -- segment of slope @w_i@ on @[i-1, i]@. The weights are hand-supplied
--- multiplicities, not an independently verified Hodge filtration.
+-- multiplicities, not an independently verified Hodge filtration (oracle
+-- ledger N3, N4). The @[1,1]@ witness supplies the supersingular Hodge polygon
+-- of slopes @[1/2, 1/2]@ that the ledger's N4 note found missing.
 --
 -- >>> hodgePolygon [0, 1]
 -- [(0,0 :% 1),(1,0 :% 1),(2,1 :% 1)]
 -- >>> hodgePolygon [0, 1, 1]
 -- [(0,0 :% 1),(1,0 :% 1),(2,1 :% 1),(3,2 :% 1)]
+-- >>> hodgePolygon [1, 1]
+-- [(0,0 :% 1),(1,1 :% 1),(2,2 :% 1)]
 hodgePolygon :: [Int] -> Polygon
 hodgePolygon weights = scanl step (0, zero) (P.zip [1 ..] weights)
   where
@@ -113,7 +133,9 @@ evaluatePolygon ((x1, y1) : (x2, y2) : rest) x
 
 -- | Slopes of the segments, in order. The root valuations are the negatives
 -- of these slopes with multiplicity; the doctests give the ordinary segment
--- slopes for @1 - 2T + 5T^2@ and the supersingular @1 + 5T^2@ at @p = 5@.
+-- slopes for @1 - 2T + 5T^2@ and the supersingular @1 + 5T^2@ at @p = 5@
+-- (oracle ledger N4). Oracle ledger N2 gap remains: no function computes the
+-- root valuations or reports their multiplicities here.
 --
 -- >>> slopes [(0, 0), (1, 0), (2, 1)]
 -- [0 :% 1,1 :% 1]
@@ -129,13 +151,19 @@ slopes _ = []
 -- 'Inconclusive' (the polygon comparison is not defined on an empty hull).
 --
 -- This is a comparison procedure on hand-supplied polygons, not Mazur's
--- Newton-above-Hodge theorem for F-crystals: common endpoints are checked and
--- pointwise gaps are compared, but the inputs carry no crystal or Hodge
--- filtration certificate. The ordinary witness compares slopes @[0,1]@ against
--- Hodge @[0,1]@; the supersingular @1 + 5T^2@ against Hodge weights @[0,2]@ is
--- refuted. Polynomial products concatenate slope multisets under separated
--- root valuations; the product witness below has segment slopes
--- @[0, 1/2, 1]@ with widths @[1, 2, 1]@, i.e. multiset @[0, 1/2, 1/2, 1]@.
+-- Newton-above-Hodge theorem for F-crystals (oracle ledger N3): common
+-- endpoints are checked and pointwise gaps are compared, but the inputs carry
+-- no crystal or Hodge filtration certificate. The ordinary witness compares
+-- slopes @[0,1]@ against Hodge @[0,1]@; the supersingular @1 + 5T^2@ against
+-- Hodge weights @[0,2]@ is refuted. Polynomial products concatenate slope
+-- multisets under separated root valuations (oracle ledger N6); the product
+-- witness below factors @(1 - 2T + 5T^2)(1 + 5T^2) = 1 - 2T + 10T^2 - 10T^3 + 25T^4@
+-- and has segment slopes @[0, 1/2, 1]@ with widths @[1, 2, 1]@, i.e.
+-- multiset @[0, 1/2, 1/2, 1]@, the union of the factor slopes @[0,1]@ and
+-- @[1/2,1/2]@. The ledger's N6 gap is that no product-slope operation exists;
+-- this doctest is a concrete polynomial-product witness only. Oracle ledger N5
+-- gap remains: no supersingular predicate or witness links @a_p = 0@ to these
+-- slopes in the tree.
 --
 -- >>> fmap (const ()) (newtonAboveHodge (newtonPolygon 5 [1, -2, 5]) (hodgePolygon [0, 1]))
 -- Holds ()
