@@ -85,6 +85,11 @@ verdictLabel (Inconclusive _) = "Inconclusive"
 -- Holds 3
 -- >>> bindVerdict (Inconclusive (7 :: Int)) (\x -> Holds (x + 1))
 -- Inconclusive 7
+-- >>> bindVerdict (Refuted (7 :: Int)) (\x -> Holds (x + 1))
+-- Refuted 7
+--
+-- The last two witnesses distinguish short-circuiting from applying the next
+-- check to every constructor.
 bindVerdict :: Verdict a -> (a -> Verdict a) -> Verdict a
 bindVerdict (Holds a) f = f a
 bindVerdict (Refuted a) _ = Refuted a

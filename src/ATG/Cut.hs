@@ -90,14 +90,37 @@ cutExcess :: Cut -> Cut -> Int
 cutExcess x target = P.length [atom | atom <- cutAtoms x, atom `P.notElem` cutAtoms target]
 
 -- | Subset order on cuts: @cutLeq a b@ iff @a@ is contained in @b@.
+--
+-- >>> cutLeq (cut [0, 2]) (cut [0, 1, 2])
+-- True
+-- >>> cutLeq (cut [0, 1, 2]) (cut [0, 2])
+-- False
 cutLeq :: Cut -> Cut -> Bool
 cutLeq a b = sumCut a b == b
 
 -- | Lattice join of cuts (union of sites). Associative, commutative, idempotent.
+--
+-- >>> sumCut (cut [0, 2]) (cut [1, 2])
+-- Cut [0,1,2]
+-- >>> sumCut (cut [0]) (sumCut (cut [1]) (cut [2])) == sumCut (sumCut (cut [0]) (cut [1])) (cut [2])
+-- True
+-- >>> sumCut (cut [0, 2]) (cut [1, 2]) == sumCut (cut [1, 2]) (cut [0, 2])
+-- True
+-- >>> sumCut (cut [0, 2]) (cut [0, 2]) == cut [0, 2]
+-- True
+-- >>> sumCut (cut [0, 2]) (cut [1]) == cut [0, 2]
+-- False
 sumCut :: Cut -> Cut -> Cut
 sumCut a b = cut (cutAtoms a <> cutAtoms b)
 
 -- | Lattice meet of cuts (intersection of sites).
+--
+-- >>> meetCut (cut [0, 2]) (cut [1, 2])
+-- Cut [2]
+-- >>> sumCut (cut [0, 2]) (meetCut (cut [0, 2]) (cut [1, 2])) == cut [0, 2]
+-- True
+-- >>> meetCut (cut [0, 2]) (cut [1]) == cut [0, 2]
+-- False
 meetCut :: Cut -> Cut -> Cut
 meetCut a b = cut [atom | atom <- cutAtoms a, atom `P.elem` cutAtoms b]
 

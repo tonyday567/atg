@@ -2,6 +2,29 @@
 
 Arithmetic tensor geometry over `NumHask.Array`, with exact library witnesses and executable examples. The library includes `ATG.CertStep`, a certified-step layer built on `circuits` (`Step`, `sharedBy`, `Knot`), so `circuits` is a library dependency; most examples use NumHask and `atg` directly.
 
+## The one idea
+
+ATG is an executable certificate calculus. A spectral point is a valuation `ζ` from tensors to an ordered semiring with four laws:
+
+- multiplicative on tensor product: `ζ(A ⊗ B) = ζ(A) ζ(B)`;
+- subadditive on direct sum: `ζ(A ⊕ B) ≤ ζ(A) + ζ(B)`;
+- monotone under restriction: `A ↝ B` implies `ζ(A) ≥ ζ(B)`;
+- normalised on unit and zero.
+
+This direct-sum law is deliberately weak. A classical Strassen point satisfies the stronger additive law `ζ(A ⊕ B) = ζ(A) + ζ(B)` and `ζ(⟨r⟩) = r`. Restriction monotonicity, multiplicativity and unit normalisation suffice for one-sided asymptotic-rank obstructions; the additive subclass is needed for the semiring-homomorphism and full-spectrum duality statements. Matrix rank on Kronecker products and block-diagonal direct sums is a concrete classical example. Archimedean and p-adic absolute values are examples of the weaker scalar interface with supplied restriction witnesses; they do not become tensor spectral points without a separate tensor norm and restriction theorem.
+
+The core modules follow the path from observation to certificate:
+
+- `ATG.Cut` chooses a flattening or Boolean-lattice observation.
+- `ATG.Spectral` evaluates valuations, checks named law witnesses and turns a strict value reversal into a restriction obstruction.
+- `ATG.Verdict` separates a verified certificate (`Holds`), a counterexample (`Refuted`) and an unsettled finite check (`Inconclusive`).
+- `ATG.Price` records the logarithmic shadow of a multiplicative value and prices placed wire networks.
+- `ATG.CertStep` carries an exact log-price ledger through circuit transitions.
+
+A `LawWitness` family is a finite set of executable tests, not a proof that a valuation obeys a universal law. Likewise, `priceSup` is the maximum over the points supplied by the caller. It is not a computation over the whole spectrum and does not by itself establish Strassen's full-spectrum formulas `Q̃(a) = min ζ(a)` and `R̃(a) = max ζ(a)`. An empty supplied family has no finite supremum.
+
+`Price` stores log-base-two units: `Price b` represents a multiplicative value whose logarithm is `b`, rather than storing that value itself. Tensor composition adds bits and its unit is `Price 0`; joining alternatives takes the larger exponent. In `ATG.CertStep`, `invariantAt` tests equality under an invertible local basis change at a fixed cut, whereas `observeDelta` returns the before/after observation pair without imposing equality. A non-invertible restriction may lower the value; its expected monotonicity is `ζ(out) ≤ ζ(in)`, not invariance. Moving a value between cuts is also an observation change, not automatically a refutation.
+
 ## Examples
 
 - `example-tensor-geometry` evaluates finite shared-index tensors, planar costs, local restrictions and exact cut ranks, including the little Coppersmith–Winograd comparison from *Arithmetic tensor geometry*.
@@ -35,8 +58,9 @@ The `input/` fixtures and `oracle/` generators provide independent expectations 
 
 ```bash
 cabal build all
-cabal run atg-axioma
+cabal run atg-axioma -- all
 cabal run atg-examples-axioma
+fare gate . --docspec
 ```
 
 The library runner checks the exact `ATG` witnesses. The examples runner resolves all 24 executables with `cabal list-bin` (honouring `--builddir` or `CABAL_BUILDDIR`), runs 60 passing and intentionally failing commands, and exits non-zero if any result contradicts its expectation or if binaries cannot be resolved — reported separately as `MISSING` rather than as oracle contradictions.

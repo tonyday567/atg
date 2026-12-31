@@ -1,4 +1,19 @@
--- | Arithmetic tensor geometry, local functionals and exact number-theory witnesses.
+-- | Arithmetic tensor geometry as an executable certificate calculus.
+--
+-- The central object is a spectral valuation @ζ@: multiplicative on tensor
+-- product, subadditive on direct sum, monotone under restriction, and
+-- normalised on unit and zero. This weak direct-sum law is not the definition
+-- of a classical Strassen point, which is additive on direct sums. The weaker
+-- laws still support one-sided restriction obstructions and asymptotic-rank
+-- lower bounds; full-spectrum duality belongs to the additive subclass.
+--
+-- "ATG.Cut" chooses observations, "ATG.Spectral" evaluates valuations,
+-- 'ATG.Verdict.Verdict' separates certificates, counterexamples and residuals,
+-- "ATG.Price" records the logarithmic value shadow, and "ATG.CertStep" carries
+-- that ledger through circuit steps. 'ATG.Spectral.LawWitness' checks are
+-- finite tests, not universal proofs. Scalar absolute values use the same weak
+-- interface on their scalar domain; a bridge from them to tensor spectral
+-- points requires an additional theorem.
 module ATG
   ( module ATG.Abc,
     module ATG.ExponentialRing,

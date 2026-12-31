@@ -4,6 +4,13 @@
 -- ('Cert' = exact log-price 'Price') rides in the channel lane alongside body
 -- state, and the interface lane carries the data.
 --
+-- Three different claims must not be conflated. 'invariantAt' checks equality
+-- of spectral values for an invertible local basis change at one fixed cut.
+-- 'observeDelta' returns only the before/after observation pair, including
+-- when a step moves value between cuts. A non-invertible restriction instead
+-- has the one-sided monotonicity expectation @ζ(out) <= ζ(in)@; a decrease is
+-- not a failed invariance theorem and 'observeDelta' attaches no verdict.
+--
 -- A 'CertStep' is a body
 --
 -- > Step (,) (,) (Price, ch) (Price, ch') (->) i o
@@ -17,10 +24,7 @@
 -- via "Circuit.Shared"'s 'sharedBy' and a 'Schedule': the ledger order is
 -- chosen by the schedule and the price diverges between 'LeftFirst' and
 -- 'RightFirst' exactly where the interleaved bodies do not commute.
--- 'invariantAt' tests spectral invariance under an invertible local basis
--- change at a fixed cut, 'observeDelta' reports the before/after price pair
--- for a step that may change rank or move it between cuts, and 'knotCertStep'
--- hides a diagonal channel with "Circuit.Knot"'s 'Knot'.
+-- 'knotCertStep' hides a diagonal channel with "Circuit.Knot"'s 'Knot'.
 module ATG.CertStep
   ( Cert,
     CertStep (..),
@@ -52,8 +56,11 @@ import Prelude qualified as P
 -- >>> :m -Prelude
 -- >>> :set -XRebindableSyntax
 -- >>> import NumHask.Prelude
+-- >>> import NumHask.Array qualified as A
 -- >>> import ATG.CertStep
+-- >>> import ATG.Cut (cut)
 -- >>> import ATG.Price (Price (..))
+-- >>> import ATG.Spectral (RationalMatrix, matrixRankPoint)
 -- >>> import qualified Circuit.Syntax as CS
 
 -- | The accumulated certificate carried in the channel lane.
@@ -93,6 +100,23 @@ runCertStep (CertStep (Step f)) ledger s i =
 -- accumulate by the 'Price' monoid. The underlying arrows compose via
 -- 'Circuit.Category.(.)'. Associative (up to arrow category composition and
 -- exact 'priceTensor' associativity).
+--
+-- >>> let f = mkCertStep (\s i -> (s + i, Price (fromIntegral (s + 1)), i + 10))
+-- >>> let g = mkCertStep (\s i -> (s * i, Price (fromIntegral (2 * s)), i * 2))
+-- >>> let h = mkCertStep (\s i -> (s - 2 * i, Price (fromIntegral (s + 3)), i - 1))
+-- >>> let left = accrete (accrete f g) h
+-- >>> let right = accrete f (accrete g h)
+-- >>> runCertStep left (Price (1 / 4)) (2 :: Int) (3 :: Int) == runCertStep right (Price (1 / 4)) (2 :: Int) (3 :: Int)
+-- True
+-- >>> let (c, s, o) = runCertStep (accrete f g) (Price 0) (2 :: Int) (3 :: Int)
+-- >>> (priceBits c, s, o)
+-- (13 :% 1,65,26)
+-- >>> priceBits c == 10
+-- False
+--
+-- The non-unit initial ledger, stateful bodies and unequal deltas expose
+-- regrouping errors. The last comparison is the dropped-first-delta
+-- counterexample: keeping only the second body's ten bits cannot pass.
 accrete :: CertStep ch1 ch2 a b -> CertStep ch2 ch3 b c -> CertStep ch1 ch3 a c
 accrete (CertStep (Step f)) (CertStep (Step g)) = CertStep (Step (g . f))
 
@@ -155,9 +179,24 @@ cutPrices observe c sp initialState input (CertStep (Step f)) =
 
 -- | Invariance claim at a fixed 'Cut': run the step once from initial ledger
 -- 'Price 0' and the supplied initial state, and test @ζ(out) == ζ(in)@ at that
--- cut (the claim for an invertible local basis change). 'Holds' or 'Refuted'
--- carry @(ζ(in), ζ(out))@; 'Inconclusive' means the cut could not split the
--- input or output tensor.
+-- cut. This is the claim for an invertible local basis change, not for a
+-- general restriction. 'Holds' or 'Refuted' carry @(ζ(in), ζ(out))@;
+-- 'Inconclusive' means the cut could not split the input or output tensor.
+--
+-- Conjugation by an invertible matrix preserves exact rank; projection is a
+-- counterexample to using invariance for every step:
+--
+-- >>> let basis = A.array [2,2] [1,1,0,1] :: RationalMatrix
+-- >>> let unbasis = A.array [2,2] [1,-1,0,1] :: RationalMatrix
+-- >>> let rankOne = A.array [2,2] [1,2,2,4] :: RationalMatrix
+-- >>> let basisStep = mkCertStep (\() m -> ((), Price 0, A.mult unbasis (A.mult m basis)))
+-- >>> invariantAt (\_ m -> Just m) (cut [0]) matrixRankPoint () rankOne basisStep
+-- Holds (ObservedPrices (Cut [0]) (1 :% 1) (1 :% 1))
+-- >>> let projection = A.array [2,2] [1,0,0,0] :: RationalMatrix
+-- >>> let projectStep = mkCertStep (\() m -> ((), Price 0, A.mult projection (A.mult m projection)))
+-- >>> let rankTwo = A.array [2,2] [1,0,0,1] :: RationalMatrix
+-- >>> invariantAt (\_ m -> Just m) (cut [0]) matrixRankPoint () rankTwo projectStep
+-- Refuted (ObservedPrices (Cut [0]) (2 :% 1) (1 :% 1))
 invariantAt ::
   (Cut -> t -> Maybe v) ->
   Cut ->
@@ -173,9 +212,20 @@ invariantAt observe c sp initialState input step = case cutPrices observe c sp i
      in if lawEq (spectralOps sp) vout vin then Holds payload else Refuted payload
 
 -- | Observed @(ζ(in), ζ(out))@ pair at a 'Cut' with no verdict attached, for a
--- step that legitimately changes rank (a non-invertible restriction reducing
--- price) or moves it between cuts (an axis relabelling). Returns 'Nothing'
--- when the cut cannot split the input or output tensor.
+-- step that legitimately changes rank or moves it between cuts. For a
+-- non-invertible restriction the directional check is @ζ(out) <= ζ(in)@, not
+-- the equality tested by 'invariantAt'. Returns 'Nothing' when the cut cannot
+-- split the input or output tensor.
+--
+-- >>> let projection = A.array [2,2] [1,0,0,0] :: RationalMatrix
+-- >>> let projectStep = mkCertStep (\() m -> ((), Price 0, A.mult projection (A.mult m projection)))
+-- >>> let rankTwo = A.array [2,2] [1,0,0,1] :: RationalMatrix
+-- >>> observeDelta (\_ m -> Just m) (cut [0]) matrixRankPoint () rankTwo projectStep
+-- Just (2 :% 1,1 :% 1)
+-- >>> fmap (\(before, after) -> after <= before) (observeDelta (\_ m -> Just m) (cut [0]) matrixRankPoint () rankTwo projectStep)
+-- Just True
+-- >>> fmap (\(before, after) -> after >= before) (observeDelta (\_ m -> Just m) (cut [0]) matrixRankPoint () rankTwo projectStep)
+-- Just False
 observeDelta ::
   (Cut -> t -> Maybe v) ->
   Cut ->

@@ -2,7 +2,13 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE UndecidableInstances #-}
 
--- | Placed tensors and wire-network prices.
+-- | Placed tensors, wire-network prices and exact logarithmic value prices.
+--
+-- 'Price' stores a base-two logarithm of a multiplicative spectral value, not
+-- the value itself: @Price b@ represents a value @v@ with @log_2 v = b@.
+-- Tensor composition adds these log units and joining alternatives takes
+-- their maximum. This is separate from the planar 'Wire' prices, whose widths
+-- and dimensions are computed in 'Double'.
 module ATG.Price
   ( Price (..),
     priceTensor,
@@ -93,6 +99,19 @@ newtype Price = Price
 --
 -- >>> priceTensor (Price 2) (Price (3 / 2))
 -- Price {priceBits = 7 :% 2}
+-- >>> priceTensor (Price 0) (Price (7 / 3)) == Price (7 / 3)
+-- True
+-- >>> priceTensor (Price 1) (Price (7 / 3)) == Price (7 / 3)
+-- False
+-- >>> priceTensor (Price 1) (priceTensor (Price 2) (Price 4)) == priceTensor (priceTensor (Price 1) (Price 2)) (Price 4)
+-- True
+-- >>> priceTensor (Price 1) (Price 2) == Price 1
+-- False
+--
+-- The second witness is the unit identity; the third is its non-unit
+-- counterexample, so multiplication in place of addition cannot pass both.
+-- The unequal associativity operands expose regrouping errors, and the last
+-- comparison rejects a left-projection mutant.
 priceTensor :: Price -> Price -> Price
 priceTensor (Price a) (Price b) = Price (a + b)
 
@@ -107,6 +126,19 @@ instance Monoid Price where
 --
 -- >>> priceJoin (Price 3) (Price (5 / 2))
 -- Price {priceBits = 3 :% 1}
+-- >>> priceJoin (Price 3) (Price 3) == Price 3
+-- True
+-- >>> priceJoin (Price 3) (Price 2) == priceJoin (Price 2) (Price 3)
+-- True
+-- >>> priceJoin (Price 1) (priceJoin (Price 3) (Price 2)) == priceJoin (priceJoin (Price 1) (Price 3)) (Price 2)
+-- True
+-- >>> priceTensor (Price 1) (priceJoin (Price 3) (Price 2)) == priceJoin (priceTensor (Price 1) (Price 3)) (priceTensor (Price 1) (Price 2))
+-- True
+-- >>> priceJoin (Price 3) (Price 2) == Price 2
+-- False
+--
+-- The unequal branches make a minimum-for-maximum mutant fail the
+-- distributivity witness and its explicit counterexample.
 priceJoin :: Price -> Price -> Price
 priceJoin (Price a) (Price b) = Price (max a b)
 

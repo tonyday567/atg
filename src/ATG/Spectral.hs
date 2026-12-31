@@ -1,15 +1,23 @@
 {-# LANGUAGE RebindableSyntax #-}
 
--- | Stable smooth maxima and entropy bounds, and the spectral point calculus:
--- a valuation with witnessed laws on a finite family.
+-- | Stable smooth maxima, entropy bounds and the spectral certificate calculus.
 --
--- A spectral point @ζ : v -> q@ is multiplicative on tensor products
+-- A weak spectral valuation @ζ : v -> q@ is multiplicative on tensor products
 -- (@ζ(A ⊗ B) = ζ(A) ζ(B)@), subadditive on direct sums
 -- (@ζ(A ⊕ B) <= ζ(A) + ζ(B)@), monotone under restriction (@A ↝ B@ implies
--- @ζ(A) >= ζ(B)@), and normalised on unit and zero. Prices and lower bounds
--- are read from spectral points: a single point with @ζ(T) > ζ(S)@ refutes
--- @S ↝ T@ by monotonicity ('decide'), while the supremum of values over points
--- lower-bounds the price ('priceSup').
+-- @ζ(A) >= ζ(B)@), and normalised on unit and zero. A classical Strassen point
+-- belongs to the stronger additive subclass, where
+-- @ζ(A ⊕ B) = ζ(A) + ζ(B)@ and @ζ(⟨r⟩) = r@. Monotonicity, multiplicativity
+-- and unit normalisation suffice for lower-bound obstructions; additivity is
+-- needed for semiring-homomorphism and full-spectrum duality statements.
+--
+-- Thus a point with @ζ(T) > ζ(S)@ refutes @S ↝ T@ ('decide'), while
+-- 'priceSup' takes only the maximum over the caller's finite list. It is not
+-- the full-spectrum @Q~(a) = min ζ(a)@ or @R~(a) = max ζ(a)@ formula.
+-- 'matrixRankPoint' is a genuine additive matrix/gauge example. The
+-- archimedean and p-adic constructors use the weaker scalar interface with
+-- explicitly supplied restriction witnesses; no arithmetic-to-tensor bridge
+-- is asserted.
 --
 -- Codomain choice: the laws need an ordered semiring interface, carried here
 -- explicitly by 'LawOps', rather than 'NumHask.Algebra.Quantale.Quantale'.
@@ -182,9 +190,11 @@ data Spectral v q = Spectral
     spectralLaws :: [LawWitness v q]
   }
 
--- | A named law instance on a finite family. For 'RestrictionMonotone' the
--- pair is @(A, B)@ with the premise that @A@ restricts to @B@ (for example
--- built by extracting a submatrix or scaling by a non-expanding factor).
+-- | A named law instance on one supplied value or pair. A list of these is a
+-- finite test suite: 'checkLaws' evaluates exactly those instances and proves
+-- no universal quantified law. For 'RestrictionMonotone' the pair is @(A, B)@
+-- with the caller's premise that @A@ restricts to @B@ (for example built by
+-- extracting a submatrix or scaling by a non-expanding factor).
 data LawWitness v q
   = Multiplicative (v, v)
   | Subadditive (v, v)
@@ -317,7 +327,42 @@ matrixRankValue m = maybe zero fromIntegral (rationalRank m)
 -- | Matrix rank as a rational spectral point on rectangular matrices:
 -- multiplicative on Kronecker products, additive (hence subadditive) on
 -- block-diagonal direct sums, monotone under submatrix restriction, and
--- normalised on the one-by-one one and zero matrices.
+-- normalised on the one-by-one one and zero matrices. Unlike the scalar
+-- absolute-value constructors below, this is a classical additive example.
+--
+-- Exact named witnesses for the tensor and direct-sum identities:
+--
+-- >>> let a = A.array [2,2] [1,2,2,4] :: RationalMatrix
+-- >>> let b = A.array [2,2] [1,0,0,3] :: RationalMatrix
+-- >>> spectralValue matrixRankPoint (kronecker a b) == spectralValue matrixRankPoint a * spectralValue matrixRankPoint b
+-- True
+-- >>> spectralValue matrixRankPoint (matrixDirectSum a b) == spectralValue matrixRankPoint a + spectralValue matrixRankPoint b
+-- True
+--
+-- The unequal ranks make non-lawful mutants fail rather than merely passing a
+-- zero-rank or vacuous case. Doubling breaks multiplicativity; squaring rank
+-- preserves it but breaks direct-sum additivity:
+--
+-- >>> let doubled = matrixRankPoint {spectralValue = \m -> 2 * spectralValue matrixRankPoint m}
+-- >>> spectralValue doubled (kronecker a b) == spectralValue doubled a * spectralValue doubled b
+-- False
+-- >>> let squared = matrixRankPoint {spectralValue = \m -> let r = spectralValue matrixRankPoint m in r * r}
+-- >>> spectralValue squared (matrixDirectSum a b) == spectralValue squared a + spectralValue squared b
+-- False
+--
+-- A submatrix gives an exact restriction witness. Reversing the comparison is
+-- the counterexample that a monotone check must reject:
+--
+-- >>> let source = A.array [3,3] [1,0,2,0,1,0,2,0,4] :: RationalMatrix
+-- >>> let target = matrixSubmatrix [0] [0] source
+-- >>> spectralValue matrixRankPoint target <= spectralValue matrixRankPoint source
+-- True
+-- >>> spectralValue matrixRankPoint source <= spectralValue matrixRankPoint target
+-- False
+-- >>> (spectralValue matrixRankPoint (spectralUnit matrixRankPoint), spectralValue matrixRankPoint (spectralZero matrixRankPoint))
+-- (1 :% 1,0 :% 1)
+-- >>> spectralValue (matrixRankPoint {spectralValue = \m -> spectralValue matrixRankPoint m + 1}) (spectralZero matrixRankPoint) == 0
+-- False
 matrixRankPoint :: Spectral RationalMatrix Rational
 matrixRankPoint =
   Spectral
@@ -341,17 +386,25 @@ matrixRankPoint =
     invertibleThree = A.array [3, 3] [1, 1, 0, 0, 1, 1, 1, 0, 1]
     restrictedSource = A.array [3, 3] [1, 0, 2, 0, 1, 0, 2, 0, 4]
 
--- | Archimedean absolute value @|x|@ on rationals as an exact rational spectral
--- point, with restriction witnesses given by scaling by @1/2@.
+-- | Archimedean absolute value @|x|@ on rationals as an exact weak scalar
+-- valuation, with restriction witnesses given by scaling by @1/2@. Its domain
+-- is the scalar-field semiring with ordinary addition, not tensors; using it
+-- as a tensor spectral point would require a separate bridge theorem.
 --
 -- >>> lawsHold archimedeanAbsolutePoint
 -- True
+-- >>> spectralValue archimedeanAbsolutePoint (2 / 3) * spectralValue archimedeanAbsolutePoint (-(3 / 5)) == spectralValue archimedeanAbsolutePoint ((2 / 3) * (-(3 / 5)))
+-- True
+-- >>> spectralValue (archimedeanAbsolutePoint {spectralValue = \x -> abs x + 1}) 0 == 0
+-- False
 archimedeanAbsolutePoint :: Spectral Rational Rational
 archimedeanAbsolutePoint = absoluteSpectral "archimedean-absolute" abs (1 / 2)
 
--- | p-adic absolute value @|x|_p@ on rationals as an exact rational spectral
--- point, with restriction witnesses given by multiplication by the prime
+-- | p-adic absolute value @|x|_p@ on rationals as an exact weak scalar
+-- valuation, with restriction witnesses given by multiplication by the prime
 -- (which has p-adic absolute value @1/p@). 'Nothing' for non-prime modulus.
+-- Like the archimedean constructor, this is a scalar-field example and asserts
+-- no tensor norm or tensor restriction bridge.
 --
 -- >>> fmap lawsHold (pAdicAbsolutePoint 3)
 -- Just True
@@ -474,8 +527,26 @@ matMulMaybe a b = do
     then Nothing
     else Just (A.mult a b)
 
--- | Supremum of valuations over a supplied finite list of spectral points: a
--- lower bound on the price when the points satisfy the spectral laws.
+-- | Maximum of valuations over the supplied finite list. When every supplied
+-- point obeys the required spectral laws, this finite maximum gives a lower
+-- bound. It is not a search over the full spectrum and computes neither the
+-- full @Q~(a) = min ζ(a)@ nor @R~(a) = max ζ(a)@ duality formula.
+--
+-- At @1/9@, the archimedean value is @1/9@ and the 3-adic value is @9@, so the
+-- two-point maximum is exact and order-independent:
+--
+-- >>> let Just p3 = pAdicAbsolutePoint 3
+-- >>> priceSup [archimedeanAbsolutePoint, p3] (1 / 9 :: Rational)
+-- Just (9 :% 1)
+-- >>> priceSup [p3, archimedeanAbsolutePoint] (1 / 9 :: Rational)
+-- Just (9 :% 1)
+-- >>> priceSup [archimedeanAbsolutePoint] (1 / 9 :: Rational) == Just 9
+-- False
+-- >>> priceSup ([] :: [Spectral Rational Rational]) (1 :: Rational)
+-- Nothing
+--
+-- The omitted-p3 counterexample is precisely why the finite result must not
+-- be described as a full-spectrum supremum.
 priceSup :: (Ord q) => [Spectral v q] -> v -> Maybe q
 priceSup points v = case fmap (\s -> spectralValue s v) points of
   [] -> Nothing
