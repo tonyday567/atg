@@ -7,8 +7,8 @@ copyright: Tony Day (c) 2026
 category: math
 author: Tony Day
 maintainer: tonyday567@gmail.com
-homepage: https://github.com/tonyday567/numhask-atg#readme
-bug-reports: https://github.com/tonyday567/numhask-atg/issues
+homepage: https://github.com/tonyday567/atg#readme
+bug-reports: https://github.com/tonyday567/atg/issues
 synopsis: Arithmetic tensor geometry, local functionals and exact witnesses.
 description:
   Fixed-shape NumHask.Array tensors with independent matrix restrictions, diagonal
@@ -44,7 +44,7 @@ extra-source-files:
 
 source-repository head
   type: git
-  location: https://github.com/tonyday567/numhask-atg
+  location: https://github.com/tonyday567/atg
 
 common ghc-options-stanza
   ghc-options:
