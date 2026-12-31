@@ -8,9 +8,9 @@
 -- All three mutants must fail.
 module Main (main) where
 
+import ATG.Rank
+import ATG.Value
 import Data.List (nub)
-import NumHask.ATG.Rank
-import NumHask.ATG.Value
 import NumHask.Prelude
 import System.Environment (getArgs)
 import System.Exit (exitFailure)

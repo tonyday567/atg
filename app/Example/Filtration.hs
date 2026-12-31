@@ -8,7 +8,7 @@
 -- All three mutants must fail.
 module Main (main) where
 
-import NumHask.ATG.Filtration
+import ATG.Filtration
 import NumHask.Prelude
 import System.Environment (getArgs)
 import System.Exit (exitFailure)

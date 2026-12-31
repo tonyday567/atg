@@ -7,11 +7,11 @@
 -- | Quantum and fixed-support functionals checked against independent SciPy oracles.
 module Main (main) where
 
+import ATG.Functional
+import ATG.Support
 import Example.Oracle
 import Example.PolytopeData
 import GHC.TypeNats (KnownNat, type (+))
-import NumHask.ATG.Functional
-import NumHask.ATG.Support
 import NumHask.Array.Fixed qualified as F
 import NumHask.Array.Shape qualified as S
 import NumHask.Prelude

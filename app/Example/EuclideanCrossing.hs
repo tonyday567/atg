@@ -14,8 +14,9 @@
 -- printed separately from these finite witnesses.
 module Main (main) where
 
-import NumHask.ATG.Rank (certifyRank, geometricMeanRank)
-import NumHask.ATG.Tensor (LocalMaps (..), directSum, restrict)
+import ATG.Rank (certifyRank, geometricMeanRank)
+import ATG.Tensor (LocalMaps (..), directSum, restrict)
+import ATG.Verdict (isHolds)
 import NumHask.Array.Fixed qualified as F
 import NumHask.Array.Shape qualified as S
 import NumHask.Prelude
@@ -282,7 +283,8 @@ checks mutant = (witnesses, (targetExponent, plusExponent, minusExponent, sharpE
       Exact -> minusTensor
       NoReverse -> zero
     directRanks =
-      and
+      all
+        isHolds
         [ certifyRank uVerticalCut (F.ident @[2, 2]) (F.ident @[2, 2]),
           certifyRank vVerticalCut (F.ident @[1, 1]) (F.reshape @[1, 4] (F.ident @[2, 2])),
           certifyRank directVerticalCut directVerticalLeft directVerticalRight,

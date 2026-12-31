@@ -6,7 +6,7 @@
 -- @--mutant free-targets@ drops the target-cut penalties and must fail.
 module Main (main) where
 
-import NumHask.ATG.Pressure
+import ATG.Pressure
 import NumHask.Prelude
 import System.Environment (getArgs)
 import System.Exit (exitFailure)

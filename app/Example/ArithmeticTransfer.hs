@@ -9,11 +9,11 @@
 -- output entry independently. Both mutants must fail.
 module Main (main) where
 
-import NumHask.ATG.Modular
-import NumHask.ATG.Planar
-import NumHask.ATG.Rank
-import NumHask.ATG.Transfer
-import NumHask.ATG.TwoError
+import ATG.Modular
+import ATG.Planar
+import ATG.Rank
+import ATG.Transfer
+import ATG.TwoError
 import NumHask.Array.Fixed qualified as F
 import NumHask.Prelude
 import System.Environment (getArgs)

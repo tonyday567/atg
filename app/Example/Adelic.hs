@@ -3,9 +3,9 @@
 -- | Chapter 13 product-formula, height and adelic-comparison witnesses.
 module Main (main) where
 
+import ATG.Adelic
 import Data.List.NonEmpty (NonEmpty (..))
 import Example.Oracle
-import NumHask.ATG.Adelic
 import NumHask.Prelude
 import System.Environment (getArgs)
 import System.Exit (exitFailure)

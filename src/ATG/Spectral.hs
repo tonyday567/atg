@@ -1,0 +1,426 @@
+{-# LANGUAGE RebindableSyntax #-}
+
+-- | Stable smooth maxima and entropy bounds, and the spectral point calculus:
+-- a valuation with witnessed laws on a finite family.
+--
+-- A spectral point @ζ : v -> q@ is multiplicative on tensor products
+-- (@ζ(A ⊗ B) = ζ(A) ζ(B)@), subadditive on direct sums
+-- (@ζ(A ⊕ B) <= ζ(A) + ζ(B)@), monotone under restriction (@A ↝ B@ implies
+-- @ζ(A) >= ζ(B)@), and normalised on unit and zero. Prices and lower bounds
+-- are read from spectral points: a single point with @ζ(T) > ζ(S)@ refutes
+-- @S ↝ T@ by monotonicity ('decide'), while the supremum of values over points
+-- lower-bounds the price ('priceSup').
+--
+-- Codomain choice: the laws need an ordered semiring interface, carried here
+-- explicitly by 'LawOps', rather than 'NumHask.Algebra.Quantale.Quantale'.
+-- 'Quantale' requires 'NumHask.Algebra.Lattice.CompleteJoinSemiLattice', which
+-- numhask does not instantiate for 'Double' or 'Rational', and on the tropical
+-- quantale 'MinPlus' the join order is 'min'-induced and the semiring sum is
+-- 'min', not the linear sum in subadditivity:
+--
+-- >>> joinLeq (MinPlus 3) (MinPlus 2 :: MinPlus Double)
+-- True
+-- >>> (MinPlus 3 + MinPlus 2 :: MinPlus Double)
+-- MinPlus {getMinPlus = 2.0}
+--
+-- Supplying 'LawOps' lets 'Double', 'Rational', logarithmic 'Price' values and
+-- quantale elements state the same four laws with their own multiplication,
+-- sum, units and order, tested by 'checkLaw' on finite families.
+module ATG.Spectral
+  ( smoothMaximum,
+    softmax,
+    entropyWeights,
+    readableEntropyBound,
+    LawOps (..),
+    semiringLawOps,
+    Spectral (..),
+    LawWitness (..),
+    LawCheck (..),
+    checkLaw,
+    checkLaws,
+    lawsHold,
+    RationalMatrix,
+    kronecker,
+    matrixDirectSum,
+    matrixSubmatrix,
+    matrixRankPoint,
+    archimedeanAbsolutePoint,
+    pAdicAbsolutePoint,
+    Claim (..),
+    CutClaim (..),
+    decide,
+    priceSup,
+  )
+where
+
+import ATG.Adelic (pAdicAbsolute, primeExponents)
+import ATG.Cut (Cut)
+import ATG.Functional (shannonEntropy)
+import ATG.Rank (rationalRank)
+import ATG.Verdict (Verdict (..), isHolds)
+import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NE
+import NumHask.Free.Carriers (MinPlus (..))
+import NumHask.Prelude
+import Prelude qualified as P
+
+-- $setup
+-- >>> :m -Prelude
+-- >>> :set -XRebindableSyntax
+-- >>> import Data.List.NonEmpty (NonEmpty (..))
+-- >>> import NumHask.Prelude
+-- >>> import ATG.Cut (cut)
+-- >>> import NumHask.Free.Carriers (MinPlus (..))
+-- >>> import ATG.Spectral
+-- >>> import ATG.Verdict (Verdict (..), isHolds)
+
+finite :: Double -> Bool
+finite value = not (P.isNaN value || P.isInfinite value)
+
+validCosts :: Double -> NonEmpty Double -> Bool
+validCosts scale values = finite scale && all finite values
+
+-- | Gibbs weights at a positive temperature scale around the largest value.
+--
+-- >>> softmax 2 (20 :| [20])
+-- 1.0 :| [1.0]
+softmax :: Double -> NonEmpty Double -> NonEmpty Double
+softmax scale values = fmap (\value -> 2 ** ((value - peak) / scale)) values
+  where
+    peak = maximum values
+
+-- | The exact direct-sum rule @a log(sum 2^(value/a))@, evaluated around the
+-- largest value to avoid overflow. Scale zero is the limiting ordinary maximum.
+--
+-- >>> smoothMaximum 2 (20 :| [20])
+-- Just 22.0
+-- >>> fmap (\x -> x >= 20 && x <= 22) (smoothMaximum 2 (20 :| [4]))
+-- Just True
+-- >>> smoothMaximum 0 (20 :| [4])
+-- Just 20.0
+-- >>> smoothMaximum (-1) (20 :| [4])
+-- Nothing
+smoothMaximum :: Double -> NonEmpty Double -> Maybe Double
+smoothMaximum scale values
+  | not (validCosts scale values) || scale < 0 = Nothing
+  | scale == 0 = Just (maximum values)
+  | otherwise = Just (maximum values + scale * logBase 2 (sum (softmax scale values)))
+
+-- | Probability weights maximizing geometric entropy plus expected block cost.
+-- The scale must be positive.
+--
+-- >>> entropyWeights 2 (20 :| [20])
+-- Just (0.5 :| [0.5])
+-- >>> entropyWeights 0 (20 :| [20])
+-- Nothing
+entropyWeights :: Double -> NonEmpty Double -> Maybe (NonEmpty Double)
+entropyWeights scale values
+  | not (validCosts scale values) || scale <= 0 = Nothing
+  | otherwise = Just (fmap (/ normalizer) weights)
+  where
+    weights = softmax scale values
+    normalizer = sum weights
+
+-- | The readable-label lower bound @a h(p) + sum p_j b_j@. Probabilities must
+-- be normalized to the supplied tolerance and have one entry per block cost.
+--
+-- >>> readableEntropyBound 1e-12 1 (0.5 :| [0.5]) (3 :| [3])
+-- Just 4.0
+-- >>> readableEntropyBound 1e-12 1 (1 :| [0]) (3 :| [])
+-- Nothing
+readableEntropyBound :: Double -> Double -> NonEmpty Double -> NonEmpty Double -> Maybe Double
+readableEntropyBound tolerance scale probabilities blockCosts
+  | not (finite tolerance) || tolerance < 0 = Nothing
+  | not (validCosts scale blockCosts) || scale < 0 = Nothing
+  | length probabilities /= length blockCosts = Nothing
+  | any (not . finite) probabilities || any (< -tolerance) probabilities = Nothing
+  | abs (sum probabilities - 1) > tolerance = Nothing
+  | otherwise = Just (scale * shannonEntropy (NE.toList probabilities) + sum (NE.zipWith (*) probabilities blockCosts))
+
+-- | Codomain operations used to state the four spectral laws on @q@.
+-- 'lawZero' is 'Nothing' for codomains without an absorbing zero (for example
+-- finite log-space prices), in which case 'Normalised' checks the unit only.
+data LawOps q = LawOps
+  { lawTensor :: q -> q -> q,
+    lawSum :: q -> q -> q,
+    lawUnit :: q,
+    lawZero :: Maybe q,
+    lawLeq :: q -> q -> Bool,
+    lawEq :: q -> q -> Bool
+  }
+
+-- | Default codomain operations from numhask's semiring classes and 'Ord'.
+semiringLawOps :: (Additive q, Multiplicative q, Ord q) => LawOps q
+semiringLawOps =
+  LawOps
+    { lawTensor = (*),
+      lawSum = (+),
+      lawUnit = one,
+      lawZero = Just zero,
+      lawLeq = (<=),
+      lawEq = (==)
+    }
+
+-- | A spectral point (monotone multiplicative valuation) on domain @v@ into
+-- codomain @q@, carrying its domain tensor/sum/unit/zero operations, its
+-- codomain 'LawOps', and the finite family of laws witnessed at construction.
+data Spectral v q = Spectral
+  { spectralName :: String,
+    spectralValue :: v -> q,
+    spectralTensor :: v -> v -> v,
+    spectralSum :: v -> v -> v,
+    spectralUnit :: v,
+    spectralZero :: v,
+    spectralOps :: LawOps q,
+    spectralLaws :: [LawWitness v q]
+  }
+
+-- | A named law instance on a finite family. For 'RestrictionMonotone' the
+-- pair is @(A, B)@ with the premise that @A@ restricts to @B@ (for example
+-- built by extracting a submatrix or scaling by a non-expanding factor).
+data LawWitness v q
+  = Multiplicative (v, v)
+  | Subadditive (v, v)
+  | RestrictionMonotone (v, v)
+  | Normalised
+  deriving (Eq, Show)
+
+-- | Observed (left-hand side) and target/bound (right-hand side) values from
+-- checking a law. Multiplicative and normalised laws test equality with
+-- 'lawEq'; subadditive and monotone laws test @observed <= expected@ with
+-- 'lawLeq' (for restriction, @ζ(B) <= ζ(A)@).
+data LawCheck q = LawCheck
+  { lawObserved :: [q],
+    lawExpected :: [q]
+  }
+  deriving (Eq, Show)
+
+-- | Check one law on a spectral point, returning 'Holds' or 'Refuted' with
+-- the observed and expected numbers.
+checkLaw :: Spectral v q -> LawWitness v q -> Verdict (LawCheck q)
+checkLaw s w = case w of
+  Multiplicative (a, b) ->
+    let obs = [f (spectralTensor s a b)]
+        expVals = [lawTensor ops (f a) (f b)]
+     in verdictEq ops (LawCheck obs expVals)
+  Subadditive (a, b) ->
+    let obs = [f (spectralSum s a b)]
+        expVals = [lawSum ops (f a) (f b)]
+     in verdictLeq ops (LawCheck obs expVals)
+  RestrictionMonotone (a, b) ->
+    let obs = [f b]
+        expVals = [f a]
+     in verdictLeq ops (LawCheck obs expVals)
+  Normalised -> case lawZero ops of
+    Nothing -> verdictEq ops (LawCheck [f unitVal] [lawUnit ops])
+    Just z -> verdictEq ops (LawCheck [f unitVal, f zeroVal] [lawUnit ops, z])
+  where
+    f = spectralValue s
+    ops = spectralOps s
+    unitVal = spectralUnit s
+    zeroVal = spectralZero s
+    verdictEq ops' check = if allEq ops' (lawObserved check) (lawExpected check) then Holds check else Refuted check
+    verdictLeq ops' check = if allLeq ops' (lawObserved check) (lawExpected check) then Holds check else Refuted check
+
+allEq :: LawOps q -> [q] -> [q] -> Bool
+allEq ops xs ys = case (xs, ys) of
+  ([], []) -> True
+  (x : xrest, y : yrest) -> lawEq ops x y && allEq ops xrest yrest
+  _ -> False
+
+allLeq :: LawOps q -> [q] -> [q] -> Bool
+allLeq ops xs ys = case (xs, ys) of
+  ([], []) -> True
+  (x : xrest, y : yrest) -> lawLeq ops x y && allLeq ops xrest yrest
+  _ -> False
+
+-- | Check every law in 'spectralLaws', pairing each law with its verdict.
+checkLaws :: Spectral v q -> [(LawWitness v q, Verdict (LawCheck q))]
+checkLaws s = fmap (\w -> (w, checkLaw s w)) (spectralLaws s)
+
+-- | 'lawsHold' holds on every built-in valuation and fails on a tampered one.
+--
+-- >>> lawsHold matrixRankPoint && lawsHold archimedeanAbsolutePoint
+-- True
+-- >>> lawsHold matrixRankPoint {spectralValue = \m -> 2 * spectralValue matrixRankPoint m}
+-- False
+lawsHold :: Spectral v q -> Bool
+lawsHold s = all (isHolds . snd) (checkLaws s)
+
+-- | Rectangular matrix as rows of exact rationals.
+type RationalMatrix = [[Rational]]
+
+-- | Kronecker product of two rational matrices.
+--
+-- >>> kronecker [[1, 2]] [[0, 3]]
+-- [[0 :% 1,3 :% 1,0 :% 1,6 :% 1]]
+kronecker :: RationalMatrix -> RationalMatrix -> RationalMatrix
+kronecker a b = [[x * y | x <- rowA, y <- rowB] | rowA <- a, rowB <- b]
+
+-- | Block-diagonal direct sum @A ⊕ B@ of two rational matrices.
+--
+-- >>> matrixDirectSum [[1, 2]] [[3]]
+-- [[1 :% 1,2 :% 1,0 :% 1],[0 :% 1,0 :% 1,3 :% 1]]
+matrixDirectSum :: RationalMatrix -> RationalMatrix -> RationalMatrix
+matrixDirectSum a b = topRows <> bottomRows
+  where
+    widthA = maximum (0 : fmap length a)
+    widthB = maximum (0 : fmap length b)
+    topRows = fmap (\row -> row <> replicate widthB zero) a
+    bottomRows = fmap (\row -> replicate widthA zero <> row) b
+
+-- | Submatrix restriction by row and column index lists. Out-of-range indices
+-- contribute zero; spectral witnesses use valid indices so @B@ is literally a
+-- submatrix (linear restriction) of @A@.
+--
+-- >>> matrixSubmatrix [0, 2] [0, 1] [[1, 0, 2], [0, 1, 0], [2, 0, 4]]
+-- [[1 :% 1,0 :% 1],[2 :% 1,0 :% 1]]
+matrixSubmatrix :: [Int] -> [Int] -> RationalMatrix -> RationalMatrix
+matrixSubmatrix rows cols m = fmap (\i -> fmap (\j -> cell i j) cols) rows
+  where
+    cell i j = case indexAt m i of
+      Nothing -> zero
+      Just row -> fromMaybe zero (indexAt row j)
+
+indexAt :: [a] -> Int -> Maybe a
+indexAt xs k
+  | k < 0 = Nothing
+  | otherwise = case (xs, k) of
+      ([], _) -> Nothing
+      (x : _, 0) -> Just x
+      (_ : rest, n) -> indexAt rest (n - 1)
+
+matrixRankValue :: RationalMatrix -> Rational
+matrixRankValue m = maybe zero fromIntegral (rationalRank m)
+
+-- | Matrix rank as a rational spectral point on rectangular matrices:
+-- multiplicative on Kronecker products, additive (hence subadditive) on
+-- block-diagonal direct sums, monotone under submatrix restriction, and
+-- normalised on @[[1]]@ and @[[0]]@.
+matrixRankPoint :: Spectral RationalMatrix Rational
+matrixRankPoint =
+  Spectral
+    { spectralName = "matrix-rank",
+      spectralValue = matrixRankValue,
+      spectralTensor = kronecker,
+      spectralSum = matrixDirectSum,
+      spectralUnit = [[one]],
+      spectralZero = [[zero]],
+      spectralOps = semiringLawOps,
+      spectralLaws =
+        [ Multiplicative ([[1, 2], [2, 4]], [[1, 0], [0, 3]]),
+          Multiplicative (fullTwo, invertibleThree),
+          Subadditive (fullTwo, [[2, 1]]),
+          RestrictionMonotone (restrictedSource, matrixSubmatrix [0, 2] [0, 1] restrictedSource),
+          Normalised
+        ]
+    }
+  where
+    fullTwo = [[1, 0], [0, 2]]
+    invertibleThree = [[1, 1, 0], [0, 1, 1], [1, 0, 1]]
+    restrictedSource = [[1, 0, 2], [0, 1, 0], [2, 0, 4]]
+
+-- | Archimedean absolute value @|x|@ on rationals as an exact rational spectral
+-- point, with restriction witnesses given by scaling by @1/2@.
+--
+-- >>> lawsHold archimedeanAbsolutePoint
+-- True
+archimedeanAbsolutePoint :: Spectral Rational Rational
+archimedeanAbsolutePoint = absoluteSpectral "archimedean-absolute" abs (1 / 2)
+
+-- | p-adic absolute value @|x|_p@ on rationals as an exact rational spectral
+-- point, with restriction witnesses given by multiplication by the prime
+-- (which has p-adic absolute value @1/p@). 'Nothing' for non-prime modulus.
+--
+-- >>> fmap lawsHold (pAdicAbsolutePoint 3)
+-- Just True
+-- >>> isNothing (pAdicAbsolutePoint 6)
+-- True
+pAdicAbsolutePoint :: Integer -> Maybe (Spectral Rational Rational)
+pAdicAbsolutePoint p
+  | not prime = Nothing
+  | otherwise = Just (absoluteSpectral ("p-adic-absolute-" <> P.show p) (\x -> fromMaybe zero (pAdicAbsolute p x)) (fromInteger p))
+  where
+    prime = case primeExponents p of
+      [(factor, 1)] -> factor == p
+      _ -> False
+
+absoluteSpectral :: String -> (Rational -> Rational) -> Rational -> Spectral Rational Rational
+absoluteSpectral name value scale =
+  Spectral
+    { spectralName = name,
+      spectralValue = value,
+      spectralTensor = (*),
+      spectralSum = (+),
+      spectralUnit = one,
+      spectralZero = zero,
+      spectralOps = semiringLawOps,
+      spectralLaws =
+        [ Multiplicative (a, b) | (a, b) <- pairs
+        ]
+          <> [ Subadditive (a, b) | (a, b) <- pairs
+             ]
+          <> [ RestrictionMonotone (a, scale * a) | a <- [1 / 2, -3, 7 / 3]
+             ]
+          <> [Normalised]
+    }
+  where
+    pairs = [(2 / 3, -(3 / 5)), (9 / 4, 8 / 27), (-(5 / 2), 5 / 2)]
+
+-- | A restriction claim @S ↝ T@: supply tensor @S@ is claimed to restrict to
+-- target tensor @T@. Monotonicity then requires @ζ(S) >= ζ(T)@ at every
+-- spectral point, so one point with @ζ(T) > ζ(S)@ refutes the claim.
+data Claim t = Claim
+  { claimName :: String,
+    claimSupply :: t,
+    claimTarget :: t
+  }
+  deriving (Eq, Show)
+
+-- | Payload of a verdict from 'decide': either a spectral point's supply and
+-- target values at a cut, or a cut that could not observe the tensors.
+data CutClaim q
+  = CutObserved Cut String q q
+  | CutUnobservable Cut
+  deriving (Eq, Show)
+
+-- | Enumerate cuts and spectral points on a claim @S ↝ T@ and return ranked
+-- verdicts: 'Refuted' verdicts (exhibited spectral obstructions with their
+-- supply and target values) first, then 'Inconclusive' ones. An 'Inconclusive'
+-- result either means this point is consistent with @S ↝ T@ (which is not a
+-- construction of the restriction) or that the cut could not split the tensors.
+--
+-- >>> let supply = [[1, 1], [1, 1]] :: RationalMatrix
+-- >>> let target = [[1, 0], [0, 1]] :: RationalMatrix
+-- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "rank obstruction" supply target))
+-- [Refuted ()]
+-- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "rank consistent" target supply))
+-- [Inconclusive ()]
+decide ::
+  (Cut -> t -> Maybe v) ->
+  [Cut] ->
+  [Spectral v q] ->
+  Claim t ->
+  [Verdict (CutClaim q)]
+decide observe cuts points claim = sortOnPriority (concatMap perCut cuts)
+  where
+    perCut c = fmap (perPoint c) points
+    perPoint c sp = case (observe c (claimSupply claim), observe c (claimTarget claim)) of
+      (Just supplyMat, Just targetMat) ->
+        let zs = spectralValue sp supplyMat
+            zt = spectralValue sp targetMat
+            payload = CutObserved c (spectralName sp) zs zt
+         in if lawLeq (spectralOps sp) zt zs then Inconclusive payload else Refuted payload
+      _ -> Inconclusive (CutUnobservable c)
+    sortOnPriority = sortOn priority
+    priority (Refuted _) = 0 :: Int
+    priority (Holds _) = 1
+    priority (Inconclusive _) = 2
+
+-- | Supremum of valuations over a supplied finite list of spectral points: a
+-- lower bound on the price when the points satisfy the spectral laws.
+priceSup :: (Ord q) => [Spectral v q] -> v -> Maybe q
+priceSup points v = case fmap (\s -> spectralValue s v) points of
+  [] -> Nothing
+  x : xs -> Just (foldl max x xs)

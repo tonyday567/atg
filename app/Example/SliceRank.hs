@@ -10,9 +10,9 @@
 -- All three mutants must fail.
 module Main (main) where
 
-import NumHask.ATG.SliceRank
-import NumHask.ATG.Tensor (sharedLabel)
-import NumHask.ATG.TwoError
+import ATG.SliceRank
+import ATG.Tensor (sharedLabel)
+import ATG.TwoError
 import NumHask.Array.Fixed qualified as F
 import NumHask.Prelude
 import System.Environment (getArgs)

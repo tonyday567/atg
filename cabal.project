@@ -1,5 +1,6 @@
 packages:
-  numhask-atg.cabal
+  atg.cabal
+  ../circuits/circuits.cabal
   ../numhask-array/numhask-array.cabal
   ../numhask/numhask.cabal
   ../numhask-space/numhask-space.cabal

@@ -7,8 +7,8 @@
 -- and must fail.
 module Main (main) where
 
-import NumHask.ATG.PolyA
-import NumHask.ATG.Tensor
+import ATG.PolyA
+import ATG.Tensor
 import NumHask.Array.Fixed qualified as F
 import NumHask.Prelude
 import System.Environment (getArgs)

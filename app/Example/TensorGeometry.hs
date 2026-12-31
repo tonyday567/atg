@@ -14,12 +14,13 @@
 -- embeddings from its wire decomposition and must fail.
 module Main (main) where
 
+import ATG.Compression
+import ATG.Price (Wire, networkPrice, wire, wirePrice)
+import ATG.Rank (fullRank)
+import ATG.Tensor (LocalMaps (..), sharedLabel, tensorProduct)
+import ATG.Verdict (isHolds)
 import Data.List.NonEmpty (NonEmpty (..))
 import GHC.TypeNats (KnownNat, type (+))
-import NumHask.ATG.Compression
-import NumHask.ATG.Price (Wire, networkPrice, wire, wirePrice)
-import NumHask.ATG.Rank (fullRank)
-import NumHask.ATG.Tensor (LocalMaps (..), sharedLabel, tensorProduct)
 import NumHask.Array.Fixed qualified as F
 import NumHask.Array.Shape qualified as S
 import NumHask.Prelude
@@ -175,7 +176,7 @@ checks mutant = (witnesses, (targetCost, decompositionBound))
         Check ("cut rank multiplies crossing dimensions: " ++ show crossingDimension) (factorHasFullRank && crossingDimension == 8),
         Check "shifted wire has reduced rank" shiftedHasRank3,
         Check "embedding then left inverse recovers wire" (recovered == wireTensor),
-        Check "three restricted wires reconstruct little CW" (certifyCompression compression && reconstructed == cw),
+        Check "three restricted wires reconstruct little CW" (isHolds (certifyCompression compression) && reconstructed == cw),
         Check "little CW and diagonal share every cut rank" (targetRanks == replicate 3 True && cwRanks == targetRanks),
         Check "CW wire bound is below diagonal cost at dimension 32" (near decompositionBound (logBase 2 31 + 1.5 * logBase 2 3) && decompositionBound < targetCost)
       ]

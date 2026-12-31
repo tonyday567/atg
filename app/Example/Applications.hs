@@ -10,11 +10,11 @@
 -- All three mutants must fail.
 module Main (main) where
 
+import ATG.Abc
+import ATG.Adelic
+import ATG.Inspection
+import ATG.Position
 import Data.List.NonEmpty (NonEmpty (..))
-import NumHask.ATG.Abc
-import NumHask.ATG.Adelic
-import NumHask.ATG.Inspection
-import NumHask.ATG.Position
 import NumHask.Array.Fixed qualified as F
 import NumHask.Array.Shape qualified as S
 import NumHask.Prelude

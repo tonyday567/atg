@@ -1,4 +1,4 @@
-# numhask-atg
+# atg
 
 Arithmetic tensor geometry over `NumHask.Array`, with exact library witnesses and executable examples. The examples use NumHask directly; they do not depend on circuits.
 
@@ -20,7 +20,7 @@ Arithmetic tensor geometry over `NumHask.Array`, with exact library witnesses an
 - `example-exponential-ring` checks canonical free exponential-ring laws, keeps Terza's two quotient relations nonzero freely, and verifies both under their complex interpretation.
 - `example-asymptotic-restriction` screens quantum-function inequalities in both directions, certifying the GHZ/W obstruction and T10/T11 incomparability while reporting an unobstructed finite sample as inconclusive.
 - `example-beal` reproduces the bounded perfect-power search in Lemma 2.1 of *Beal's conjecture and primes of order three*. The default uses an independently checked small bound; `--full` runs the published bound below 2^57.
-- `example-spectral-height` evaluates the same paper's two frequency profiles, exact scalar contacts, archimedean kernels and logarithmic height-offset identities through `NumHask.ATG.Measurement`.
+- `example-spectral-height` evaluates the same paper's two frequency profiles, exact scalar contacts, archimedean kernels and logarithmic height-offset identities through `ATG.Measurement`.
 - `example-euclidean-crossing` checks direct-sum cut ranks and an exact integer crossing identity from *Euclidean geometry in the asymptotic spectrum of tensors*, with separate asymptotic price calculations.
 - `example-fourier-exponent` compares an exact radix-two Walsh circuit with direct matrix evaluation and computes rectangle character-table prices.
 - `example-matrix-exponent` constructs the two-by-two matrix multiplication tensor and evaluates the tripod ratio nine-fourths.
@@ -34,8 +34,8 @@ The `input/` fixtures and `oracle/` generators provide independent expectations 
 
 ```bash
 cabal build all
-cabal run numhask-atg-axioma
-cabal run numhask-atg-examples-axioma
+cabal run atg-axioma
+cabal run atg-examples-axioma
 ```
 
-The library runner checks the exact `NumHask.ATG` witnesses. The examples runner resolves all 23 executables with `cabal list-bin`, runs 56 passing and intentionally failing commands, and exits non-zero if any result contradicts its expectation.
+The library runner checks the exact `ATG` witnesses. The examples runner resolves all 23 executables with `cabal list-bin`, runs 56 passing and intentionally failing commands, and exits non-zero if any result contradicts its expectation.
