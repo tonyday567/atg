@@ -1,15 +1,31 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Newton polygons of integer polynomials, Hodge polygons from weight
--- multiplicities, and the exact comparison Newton above Hodge (Mazur's
--- inequality for the modeled polygons).
+-- multiplicities, and the exact comparison Newton above Hodge.
 --
 -- The Newton polygon of @f = sum c_i T^i@ over Q_p has vertices at
 -- @(i, v_p(c_i))@ for nonzero coefficients and its lower convex hull gives
 -- slope segments. The Hodge polygon is built from a multiplicity list of
--- weights. 'comparePolygons' checks equal endpoints and pointwise comparison
+-- weights. 'newtonAboveHodge' checks equal endpoints and pointwise comparison
 -- at every breakpoint of either polygon — sufficient for convex
 -- piecewise-linear functions — returning 'Verdict' 'GapReport'.
+--
+-- Source ⟜ Casselman, /Newton polygons/, Theorem 2.1, and Katz, /Slope
+-- Filtration of F-Crystals/, Theorem 1.4.1: the Newton polygon is the lower
+-- hull of @(i, ord(a_i))@; the root valuations are the negatives of the
+-- slopes with multiplicity. Katz gives Mazur's Newton-above-Hodge theorem with
+-- common endpoints for an F-crystal. Ordinary elliptic curves have slopes
+-- @[0, 1]@ and supersingular ones @[1/2, 1/2]@; over @F_p@ with @p >= 5@,
+-- supersingularity is equivalent to @a_p = 0@. Polynomial products give
+-- concatenated slope multisets under separated root valuations (Casselman
+-- Corollary 2.2), a better product oracle than an unqualified direct-sum claim.
+--
+-- Validity boundary ⟜ 'newtonAboveHodge' compares two hand-supplied polygons.
+-- Equal endpoints and pointwise nonnegativity certify that comparison
+-- procedure, not Mazur's theorem: the inputs are not verified to be the Newton
+-- polygon of an F-crystal nor the Hodge polygon of its Hodge filtration. The
+-- pressure/slope-is-rank reading stays an internal analogy until independently
+-- sourced.
 module ATG.NewtonHodge
   ( Polygon,
     newtonPolygon,
@@ -55,17 +71,22 @@ lowerHull points = reverse (P.foldl push [] (sortOn fst points))
 
 -- | The Newton polygon of an integer polynomial, given ascending coefficients.
 -- Zero coefficients are skipped; an all-zero polynomial yields an empty polygon.
+-- Its slopes are the negatives of the root valuations with multiplicity; the
+-- lower hull is the exact source object of Casselman Theorem 2.1.
 --
 -- >>> newtonPolygon 5 [1, -2, 5]
 -- [(0,0 :% 1),(1,0 :% 1),(2,1 :% 1)]
 -- >>> newtonPolygon 5 [1, 0, 5]
 -- [(0,0 :% 1),(2,1 :% 1)]
+-- >>> slopes (newtonPolygon 5 [1, 0, 5])
+-- [1 :% 2]
 newtonPolygon :: Integer -> [Integer] -> Polygon
 newtonPolygon p coefficients =
   lowerHull [(i, valuation p c) | (i, c) <- P.zip [0 ..] coefficients, c /= 0]
 
 -- | The Hodge polygon from a multiplicity list: weight @w_i@ contributes a
--- segment of slope @w_i@ on @[i-1, i]@.
+-- segment of slope @w_i@ on @[i-1, i]@. The weights are hand-supplied
+-- multiplicities, not an independently verified Hodge filtration.
 --
 -- >>> hodgePolygon [0, 1]
 -- [(0,0 :% 1),(1,0 :% 1),(2,1 :% 1)]
@@ -90,9 +111,13 @@ evaluatePolygon ((x1, y1) : (x2, y2) : rest) x
   | x >= x2 = evaluatePolygon ((x2, y2) : rest) x
   | otherwise = y1 + (y2 - y1) * fromIntegral (x - x1) / fromIntegral (x2 - x1)
 
--- | Slopes of the segments, in order.
+-- | Slopes of the segments, in order. The root valuations are the negatives
+-- of these slopes with multiplicity; the doctests give the ordinary segment
+-- slopes for @1 - 2T + 5T^2@ and the supersingular @1 + 5T^2@ at @p = 5@.
 --
 -- >>> slopes [(0, 0), (1, 0), (2, 1)]
+-- [0 :% 1,1 :% 1]
+-- >>> slopes (newtonPolygon 5 [1, -2, 5])
 -- [0 :% 1,1 :% 1]
 slopes :: Polygon -> [Rational]
 slopes ((x1, y1) : (x2, y2) : rest) = (y2 - y1) / fromIntegral (x2 - x1) : slopes ((x2, y2) : rest)
@@ -103,12 +128,23 @@ slopes _ = []
 -- endpoints or a negative gap gives 'Refuted'; an empty polygon gives
 -- 'Inconclusive' (the polygon comparison is not defined on an empty hull).
 --
+-- This is a comparison procedure on hand-supplied polygons, not Mazur's
+-- Newton-above-Hodge theorem for F-crystals: common endpoints are checked and
+-- pointwise gaps are compared, but the inputs carry no crystal or Hodge
+-- filtration certificate. The ordinary witness compares slopes @[0,1]@ against
+-- Hodge @[0,1]@; the supersingular @1 + 5T^2@ against Hodge weights @[0,2]@ is
+-- refuted. Polynomial products concatenate slope multisets under separated
+-- root valuations; the product witness below has segment slopes
+-- @[0, 1/2, 1]@ with widths @[1, 2, 1]@, i.e. multiset @[0, 1/2, 1/2, 1]@.
+--
 -- >>> fmap (const ()) (newtonAboveHodge (newtonPolygon 5 [1, -2, 5]) (hodgePolygon [0, 1]))
 -- Holds ()
 -- >>> fmap (const ()) (newtonAboveHodge (newtonPolygon 5 [1, 0, 5]) (hodgePolygon [0, 2]))
 -- Refuted ()
 -- >>> fmap (const ()) (newtonAboveHodge [] (hodgePolygon [0, 1]))
 -- Inconclusive ()
+-- >>> slopes (newtonPolygon 5 [1, -2, 10, -10, 25])
+-- [0 :% 1,1 :% 2,1 :% 1]
 newtonAboveHodge :: Polygon -> Polygon -> Verdict GapReport
 newtonAboveHodge newton hodge
   | P.null newton || P.null hodge = Inconclusive report

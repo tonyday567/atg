@@ -1,6 +1,22 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Rational heights, product-formula arithmetic and adelic comparison witnesses.
+--
+-- Source ⟜ Sutherland, /Number Theory I/, Definitions 1.2 and 1.7 and
+-- Theorem 1.9: @|x y|_v = |x|_v |y|_v@, @|x + y|_v <= |x|_v + |y|_v@, its
+-- ultrametric strengthening for nonarchimedean places,
+-- @|x|_p = p^(-v_p(x))@, and the product formula
+-- @prod_{p <= infinity} |x|_p = 1@ on @Q^×@.
+--
+-- Validity boundary ⟜ these are absolute values on the scalar field with
+-- ordinary addition. They do not, without a tensor norm and a tensor
+-- restriction preorder, become Strassen spectral points on tensors; the
+-- arithmetic-to-tensor bridge is a theorem to state, not a metaphor to assert.
+-- The constructors here are exact or logarithmic examples of the library's
+-- weaker scalar interface, with explicitly supplied restriction and height
+-- witnesses. Product sums, placewise minima and budget checks are computed
+-- finite witnesses over supplied scalars, not universal statements about the
+-- full spectrum.
 module ATG.Adelic
   ( Place (..),
     ScalarLocal (..),
@@ -64,6 +80,11 @@ data DiagonalAdelic = DiagonalAdelic
   deriving (Eq, Show)
 
 -- | Prime factors and positive exponents of a nonzero integer's absolute value.
+--
+-- >>> primeExponents 360
+-- [(2,3),(3,2),(5,1)]
+-- >>> primeExponents (-12)
+-- [(2,2),(3,1)]
 primeExponents :: Integer -> [(Integer, Int)]
 primeExponents value
   | value == 0 = []
@@ -81,10 +102,24 @@ primeExponents value
       | otherwise = (count, n)
 
 -- | Local logarithmic absolute values over Q, with unit weights at every place.
+-- The logarithmic norms are natural logarithms and satisfy
+-- @sum_v log |x|_v = 0@ for every nonzero rational by the product formula.
+--
+-- >>> fmap (\locals -> abs (scalarProductSum locals) < 1e-12) (scalarLocals 30)
+-- Just True
 scalarLocals :: Integer -> Maybe (NonEmpty ScalarLocal)
 scalarLocals value = scalarRatioLocals value 1
 
--- | Rational scalar local values, including negative exponents from the denominator.
+-- | Rational scalar local values, including negative exponents from the
+-- denominator. This is the product-formula witness on @Q^×@: the natural-log
+-- norms at all places sum to zero, up to floating-point representation.
+--
+-- >>> fmap (\locals -> abs (scalarProductSum locals) < 1e-12) (scalarRatioLocals (-45) 28)
+-- Just True
+-- >>> scalarRatioLocals 0 3
+-- Nothing
+-- >>> scalarRatioLocals 3 0
+-- Nothing
 scalarRatioLocals :: Integer -> Integer -> Maybe (NonEmpty ScalarLocal)
 scalarRatioLocals 0 _ = Nothing
 scalarRatioLocals _ 0 = Nothing
@@ -101,9 +136,19 @@ scalarRatioLocals num den = Just $ ScalarLocal Infinity infinityLog :| finiteEnt
       | a + b == 0 = mergeFactors rest rest'
       | otherwise = (p, a + b) : mergeFactors rest rest'
 
+-- | Sum the local logarithmic norms. The product formula says this is zero on
+-- @Q^×@ up to floating-point representation.
+--
+-- >>> fmap (\total -> abs total < 1e-12) (scalarProductSum <$> scalarLocals 5)
+-- Just True
 scalarProductSum :: NonEmpty ScalarLocal -> Double
 scalarProductSum = sum . fmap scalarLogNorm
 
+-- | Multiply every local log norm by a common scalar weight. When the supplied
+-- locals satisfy the product formula, so does any common rescaling.
+--
+-- >>> fmap (\locals -> abs (scalarProductSum (scaleScalarLocals 2.5 locals)) < 1e-12) (scalarLocals 12)
+-- Just True
 scaleScalarLocals :: Double -> NonEmpty ScalarLocal -> NonEmpty ScalarLocal
 scaleScalarLocals lambda = fmap (\local -> local {scalarLogNorm = lambda * scalarLogNorm local})
 
@@ -118,6 +163,11 @@ finite :: Double -> Bool
 finite value = not (P.isNaN value || P.isInfinite value)
 
 -- | The unit-separation diag(1,p^m) witness at the p-adic and infinite places. All logarithms are natural.
+--
+-- >>> fmap (\d -> abs (diagonalLocalLog d - log 1.5) < 1e-12) (diagonalAdelic 2 1 1)
+-- Just True
+-- >>> diagonalAdelic 4 1 1
+-- Nothing
 diagonalAdelic :: Integer -> Int -> Double -> Maybe DiagonalAdelic
 diagonalAdelic p m lambda
   | not prime || m < 0 || not (finite lambda) || lambda <= 0 = Nothing
@@ -159,7 +209,9 @@ pAdicValuation p value
     factorExponent = fromMaybe 0 . lookup p . primeExponents
 
 -- | Exact rational p-adic absolute value @|x|_p = p^(-v_p(x))@, with @|0|_p = 0@.
--- Returns 'Nothing' when the modulus is not prime.
+-- Returns 'Nothing' when the modulus is not prime. Exact arithmetic witnesses
+-- multiplicativity @|x y|_p = |x|_p |y|_p@ and the ultrametric inequality
+-- @|x + y|_p <= max |x|_p |y|_p@ on the scalar domain.
 --
 -- >>> pAdicAbsolute 2 (1 / 8)
 -- Just (8 :% 1)
@@ -169,6 +221,10 @@ pAdicValuation p value
 -- Just (0 :% 1)
 -- >>> pAdicAbsolute 4 8
 -- Nothing
+-- >>> ((*) <$> pAdicAbsolute 2 (3 / 4) <*> pAdicAbsolute 2 (1 / 2)) == pAdicAbsolute 2 (3 / 8)
+-- True
+-- >>> (\x y xy -> xy <= max x y) <$> pAdicAbsolute 2 2 <*> pAdicAbsolute 2 3 <*> pAdicAbsolute 2 (2 + 3)
+-- Just True
 pAdicAbsolute :: Integer -> Rational -> Maybe Rational
 pAdicAbsolute p value
   | not prime = Nothing
@@ -183,6 +239,11 @@ pAdicAbsolute p value
       | otherwise = fromInteger (p P.^ negate e)
 
 -- | Base-two logarithm of a rational's p-adic absolute value.
+--
+-- >>> pAdicLogNormBits 2 (1 / 8)
+-- Just 3.0
+-- >>> pAdicLogNormBits 2 (3 / 8)
+-- Just 3.0
 pAdicLogNormBits :: Integer -> Rational -> Maybe Double
 pAdicLogNormBits p value = fmap (\valuation -> negate (fromIntegral valuation) * logBase 2 (fromIntegral p)) (pAdicValuation p value)
 
@@ -226,7 +287,10 @@ tensorHeightBits values = case primitiveFrobeniusSquared values of
     where
       result = logBase 2 (sqrt (fromIntegral squares))
 
--- | A tensor's Frobenius norm at infinity or maximum entry norm at a finite place.
+-- | A tensor's Frobenius norm at infinity or maximum entry norm at a finite
+-- place. This is a tensor-height construction over the rational scalar domain,
+-- not a Strassen spectral point on an abstract tensor: no tensor product norm
+-- or restriction preorder is supplied here.
 data TensorLocal = TensorLocal
   { tensorPlace :: Place,
     tensorLogNorm :: Double
@@ -250,7 +314,12 @@ tensorLocals values
     finiteLocals = filter ((/= 0) . tensorLogNorm) (fmap finiteLocal primes)
     finiteLocal p = TensorLocal (Finite p) (maximum (fmap (fromMaybe 0 . pAdicLogNormBits p) nonzero))
 
--- | Sum the local tensor norms. This agrees with 'tensorHeightBits'.
+-- | Sum the local tensor norms. This agrees with 'tensorHeightBits' on the same
+-- rational list; the doctest is a concrete witness, not a theorem about an
+-- arbitrary tensor.
+--
+-- >>> fmap (\locals -> abs (tensorLocalHeight locals - logBase 2 (sqrt 29)) < 1e-12) (tensorLocals [6 / 7, 9 / 7, 12 / 7])
+-- Just True
 tensorLocalHeight :: NonEmpty TensorLocal -> Double
 tensorLocalHeight = sum . fmap tensorLogNorm
 
@@ -334,6 +403,11 @@ data WeightedGap = WeightedGap
   deriving (Eq, Show)
 
 -- | Sum expected gaps against normalized local weights.
+--
+-- >>> weightedGapSum [WeightedGap 0.5 2, WeightedGap 0.5 4]
+-- Just 3.0
+-- >>> weightedGapSum [WeightedGap (-1) 2]
+-- Nothing
 weightedGapSum :: [WeightedGap] -> Maybe Double
 weightedGapSum gaps
   | not (all valid gaps) || not (finite result) = Nothing
@@ -343,6 +417,11 @@ weightedGapSum gaps
     result = sum (fmap (\(WeightedGap weight gap) -> weight * gap) gaps)
 
 -- | Check the global budget @sum_v n_v E gap_v <= lambda*h(T)@.
+--
+-- >>> gapBudgetHolds 1 5 [WeightedGap 1 2]
+-- Just True
+-- >>> gapBudgetHolds 1 1 [WeightedGap 1 2]
+-- Just False
 gapBudgetHolds :: Double -> Double -> [WeightedGap] -> Maybe Bool
 gapBudgetHolds lambda height gaps
   | not (all finite [lambda, height]) || lambda <= 0 || height < 0 = Nothing
@@ -365,6 +444,11 @@ simultaneousGapWeight lambda threshold heights
 -- | The additive penalty in the placewise-choice theorem. With
 -- @gamma = sigma/(2(sigma+20))@, it is
 -- @w*log2(3/(2^gamma-1))@; the exponent is significant.
+--
+-- >>> placewiseChoicePenalty 0 1
+-- Nothing
+-- >>> fmap (> 0) (placewiseChoicePenalty 20 1)
+-- Just True
 placewiseChoicePenalty :: Double -> Double -> Maybe Double
 placewiseChoicePenalty sigma width
   | not (all finite [sigma, width]) || sigma <= 0 || width <= 0 = Nothing
@@ -390,6 +474,11 @@ data PlacewiseChoice = PlacewiseChoice
 -- | Validate the aggregate placewise hypotheses and return
 -- @max_v H(Yv) + penalty@. Tensor-level decompositions and local measurements
 -- remain external inputs to this numerical witness.
+--
+-- >>> fmap (> 0) (placewiseChoiceBound (PlacewiseChoice 2 1 2 (-4) 0 0 (0 :| [])))
+-- Just True
+-- >>> placewiseChoiceBound (PlacewiseChoice 2 1 1 (-4) 0 0 (0 :| []))
+-- Nothing
 placewiseChoiceBound :: PlacewiseChoice -> Maybe Double
 placewiseChoiceBound choice
   | not (all finite [sigma, width, height0, choiceErrorLogSum choice, errorPositive, approximantPositive]) = Nothing

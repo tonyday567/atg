@@ -10,6 +10,22 @@
 -- Euler product over rational places then carries an exact rational coefficient
 -- at every @n@, compared against an independent oracle by 'certifyEuler' with a
 -- 'Verdict' rather than an absence of error.
+--
+-- Source ⟜ Serre, /Zeta and L Functions/ (Purdue 1963/1965), and the standard
+-- symmetric-function identities: @prod_i (1 - alpha_i X)^(-1) = exp (sum_{k >= 1} p_k X^k / k)@
+-- and @k e_k = sum_{i=1..k} (-1)^(i-1) p_i e_{k-i}@. These are exact
+-- coefficient oracles for 'inverseSeries', 'newtonPowerSums' and 'expSeries'.
+--
+-- Validity boundary ⟜ Euler factors multiply by divisor convolution, so
+-- coefficients are multiplicative on coprime indices. The supplied prime set
+-- is finite: a place not supplied contributes the unit factor and its
+-- reciprocal coefficients are zero, so 'eulerCoefficients' returns an honest
+-- truncated product over the supplied places, not a completed L-function.
+-- Incomplete prime coverage must be treated as 'Inconclusive' as a statement
+-- about the full product rather than as an authoritative truncated L-function;
+-- a 'Holds' verdict from 'certifyEuler' certifies agreement only over the
+-- supplied oracle, and the computed series running out yields 'Inconclusive'
+-- at the first missing index.
 module ATG.Laurent
   ( Laurent,
     laurent,
@@ -73,10 +89,18 @@ shift (Laurent []) = 0
 shift (Laurent ((e, _) : _)) = e
 
 -- | Nonzero terms in ascending exponent order.
+--
+-- >>> termsL (laurent [(2, 2 :: Int), (0, 1)])
+-- [(0,1),(2,2)]
 termsL :: Laurent a -> [(Int, a)]
 termsL (Laurent ts) = ts
 
 -- | Largest exponent with a nonzero coefficient.
+--
+-- >>> degreeL (laurent [(2, 2 :: Int), (0, 1)])
+-- Just 2
+-- >>> degreeL (laurent [])
+-- Nothing
 degreeL :: Laurent a -> Maybe Int
 degreeL (Laurent []) = Nothing
 degreeL (Laurent ts) = Just (fst (P.last ts))
@@ -104,6 +128,8 @@ evaluateAt x l = P.foldl (\acc (e, c) -> acc + c * power e) zero (termsL l)
 --
 -- >>> inverseSeries [1, -5, 6] 4
 -- [1 :% 1,5 :% 1,19 :% 1,65 :% 1]
+-- >>> inverseSeries [1, -1, 0] 4
+-- [1 :% 1,1 :% 1,1 :% 1,1 :% 1]
 inverseSeries :: [Rational] -> Int -> [Rational]
 inverseSeries qs n = P.take n (P.map b [0 ..])
   where
@@ -148,13 +174,18 @@ log2Floor n = if n < 2 then 0 else 1 + log2Floor (n `P.div` 2)
 -- | Exact Euler-product coefficients for @n <= limit@ over the rational prime
 -- places supplied. A place of norm @p@ contributes its reciprocal series
 -- coefficient @b_k@ at the index @p^k@, and the coefficient of @n@ is the
--- product over the primes dividing @n@. Places not supplied are absent from
--- the product, so the result is an honest truncation, not a completed Euler
--- product; 'certifyEuler' must be given an oracle over the same prime set (or a
--- larger limit) to interpret a disagreement correctly.
+-- product over the primes dividing @n@. This is divisor convolution over the
+-- supplied places, so the coefficients are multiplicative on coprime indices.
+-- Places not supplied are absent from the product (their coefficients are
+-- zero), so the result is an honest truncation, not a completed Euler product;
+-- incomplete prime coverage is not authoritative. 'certifyEuler' must be given
+-- an oracle over the same prime set (or a larger limit) to interpret a
+-- disagreement correctly.
 --
 -- >>> eulerCoefficients [LocalFactor 2 [1, -1], LocalFactor 3 [1, -1]] 6
 -- [(1,1 :% 1),(2,1 :% 1),(3,1 :% 1),(4,1 :% 1),(5,0 :% 1),(6,1 :% 1)]
+-- >>> eulerCoefficients [LocalFactor 2 [1, -2], LocalFactor 3 [1, -3]] 6
+-- [(1,1 :% 1),(2,2 :% 1),(3,3 :% 1),(4,4 :% 1),(5,0 :% 1),(6,6 :% 1)]
 eulerCoefficients :: [LocalFactor] -> Integer -> [(Integer, Rational)]
 eulerCoefficients factors limit = [(n, productOf n) | n <- [1 .. limit]]
   where
@@ -169,6 +200,7 @@ eulerCoefficients factors limit = [(n, productOf n) | n <- [1 .. limit]]
 -- identities. The input is the ascending coefficient list @[1, q_1 .. q_d]@ of
 -- @Q(X) = prod_i (1 - alpha_i X)@, so @p_k = sum_i alpha_i^k@. These are the
 -- coefficients of the log-form Euler product @exp (sum_k p_k X^k / k)@.
+-- The source identity is @k e_k = sum_{i=1..k} (-1)^(i-1) p_i e_{k-i}@.
 --
 -- >>> newtonPowerSums [1, -5, 6] 4
 -- [5 :% 1,13 :% 1,35 :% 1,97 :% 1]
@@ -183,9 +215,13 @@ newtonPowerSums qs n = P.take n (map p [1 ..])
 
 -- | The exponential of a power series @exp (sum_{k>=1} c_k X^k)@, truncated
 -- after @n@ terms, by the recurrence @m e_m = sum_{k=1..m} k c_k e_{m-k}@.
+-- With @c_k = p_k / k@ this reproduces 'inverseSeries' exactly, the
+-- coefficient-level bridge to @prod_i (1 - alpha_i X)^(-1)@.
 --
 -- >>> expSeries [1, 1] 4
 -- [1 :% 1,1 :% 1,3 :% 2,7 :% 6]
+-- >>> expSeries [5, 13 / 2, 35 / 3, 97 / 4] 4 == inverseSeries [1, -5, 6] 4
+-- True
 expSeries :: [Rational] -> Int -> [Rational]
 expSeries cs n = P.take n (map e [0 ..])
   where
@@ -197,7 +233,9 @@ expSeries cs n = P.take n (map e [0 ..])
 -- order. The first value disagreement 'Refuted's with its index; running out of
 -- computed terms before the oracle is settled returns 'Inconclusive' with the
 -- first missing index; full agreement returns 'Holds' with the count of oracle
--- entries certified.
+-- entries certified. The verdict is only as broad as the supplied oracle and
+-- prime coverage; incomplete prime coverage of the full product is
+-- 'Inconclusive', not an authoritative claim about the completed L-function.
 --
 -- >>> certifyEuler [(1, 1), (2, 1)] [(1, 1), (2, 1)]
 -- Holds 2
@@ -205,6 +243,10 @@ expSeries cs n = P.take n (map e [0 ..])
 -- Refuted 2
 -- >>> certifyEuler [(1, 1)] [(1, 1), (2, 1)]
 -- Inconclusive 2
+-- >>> lookup 3 (eulerCoefficients [LocalFactor 2 [1, -1]] 6) == Just 0
+-- True
+-- >>> certifyEuler (eulerCoefficients [LocalFactor 2 [1, -1], LocalFactor 3 [1, -1]] 2) [(1,1),(2,1),(3,1)]
+-- Inconclusive 3
 certifyEuler :: [(Integer, Rational)] -> [(Integer, Rational)] -> Verdict Integer
 certifyEuler computed oracle = go (sortOn fst oracle)
   where

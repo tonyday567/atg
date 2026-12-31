@@ -6,9 +6,22 @@
 -- Enumeration is exact and elementary: count points over F_p, read off the
 -- trace of Frobenius @a_p = p + 1 - #E(F_p)@, build the characteristic
 -- polynomial @1 - a_p T + p T^2@, and check its functional equation and the
--- Hasse inequality @a_p^2 <= 4p@ in exact integers. The boundary of exactness
--- is genus one: in higher genus purity is a modulus condition on all roots of
--- the zeta numerator, which needs certified root isolation that is not here.
+-- Hasse inequality @a_p^2 <= 4p@ in exact integers.
+--
+-- Source ⟜ Snowden's finite-field notes, Theorems 2–6 (following Silverman V)
+-- and Oort's historical note: @#E(F_q) = q + 1 - a@,
+-- @P(T) = 1 - a T + q T^2@, @Z(E,T) = P(T) / ((1 - T)(1 - q T))@,
+-- @N_m = q^m + 1 - (alpha^m + beta^m)@, Hasse's @|a| <= 2 sqrt(q)@ hence
+-- @a^2 <= 4q@ and @|alpha| = |beta| = sqrt(q)@. The integer recurrence, not
+-- floating roots, is the executable extension-count oracle; PARI/GP @ellap@
+-- or LMFDB traces can supplement it.
+--
+-- Validity boundary ⟜ exact purity is genus one. In higher genus purity is a
+-- modulus condition on all roots of the zeta numerator, which needs certified
+-- root isolation that is not here; 'certifyGenusOne' and 'certifyPurity' check
+-- the genus-one numerator shape, functional equation and Hasse bound. A
+-- non-prime modulus is 'Inconclusive' because the finite-field premise is not
+-- established, and a degree other than two is not a genus-one certificate.
 module ATG.Weil
   ( Curve (..),
     countPoints,
@@ -50,6 +63,8 @@ data Curve = Curve
 --
 -- >>> countPoints (Curve 5 1 0)
 -- 4
+-- >>> countPoints (Curve 5 0 1)
+-- 6
 countPoints :: Curve -> Integer
 countPoints (Curve p a b) = one + P.foldl (\acc x -> acc + (fromIntegral (roots x) :: Integer)) zero [0 .. p - 1]
   where
@@ -60,14 +75,19 @@ countPoints (Curve p a b) = one + P.foldl (\acc x -> acc + (fromIntegral (roots 
 --
 -- >>> traceOfFrobenius (Curve 5 1 0)
 -- 2
+-- >>> traceOfFrobenius (Curve 5 0 1)
+-- 0
 traceOfFrobenius :: Curve -> Integer
 traceOfFrobenius c@(Curve p _ _) = p + one - countPoints c
 
 -- | Characteristic polynomial of Frobenius, ascending coefficients
--- @[1, -a_p, p]@, that is @1 - a_p T + p T^2@.
+-- @[1, -a_p, p]@, that is @1 - a_p T + p T^2@. The supersingular witness at
+-- @p = 5@ has @a_5 = 0@, hence numerator @1 + 5 T^2@.
 --
 -- >>> characteristicPolynomial (Curve 5 1 0)
 -- [1,-2,5]
+-- >>> characteristicPolynomial (Curve 5 0 1)
+-- [1,0,5]
 characteristicPolynomial :: Curve -> [Integer]
 characteristicPolynomial c@(Curve p _ _) = [one, negate (traceOfFrobenius c), p]
 
@@ -97,7 +117,7 @@ functionalEquation p poly
         == fromIntegral (poly P.!! (d - j)) * fromIntegral (ipow p j)
 
 -- | Hasse's criterion @a^2 <= 4p@, squared to stay in Z. This is the genus-one
--- form of root purity.
+-- form of root purity; the source bound is @|a| <= 2 sqrt(q)@.
 --
 -- >>> hasseCriterion 5 (-2)
 -- True
@@ -124,7 +144,9 @@ data PurityCertificate = PurityCertificate
 -- a failed functional equation or a failed Hasse inequality all yield
 -- 'Refuted' with the rejected polynomial, and a valid numerator yields
 -- 'Holds' with it. The @Refuted@ case is genuinely reachable, for example for
--- @1 - 5T + 5T^2@ at @p = 5@ where the trace exceeds the Hasse bound.
+-- @1 - 5T + 5T^2@ at @p = 5@ where the trace exceeds the Hasse bound. Only
+-- degree-two numerators are genus-one certificates; higher-degree input is
+-- outside this exactness boundary.
 --
 -- >>> fmap (const ()) (certifyGenusOne 5 [1, -2, 5])
 -- Holds ()
@@ -132,6 +154,8 @@ data PurityCertificate = PurityCertificate
 -- Refuted ()
 -- >>> fmap (const ()) (certifyGenusOne 4 [1, -2, 4])
 -- Inconclusive ()
+-- >>> fmap (const ()) (certifyGenusOne 5 [1, 0, 0, 1])
+-- Refuted ()
 certifyGenusOne :: Integer -> [Integer] -> Verdict [Integer]
 certifyGenusOne p poly
   | not prime = Inconclusive poly
@@ -151,10 +175,16 @@ certifyGenusOne p poly
 -- | Assemble the purity certificate for a curve and return its verdict.
 -- Non-prime moduli are 'Inconclusive' (finite-field premise unchecked), valid
 -- curves are 'Holds', and a curve failing the numerator checks is 'Refuted'
--- carrying the full certificate with its discriminant and failed flags.
+-- carrying the full certificate with its discriminant and failed flags. The
+-- certificate is exact genus-one purity, not a higher-genus or general-surface
+-- claim. For a smooth curve over a prime field the enumerated trace satisfies
+-- the Hasse bound by Hasse's theorem, so the genus-one branch normally reports
+-- 'Holds' or 'Inconclusive' rather than 'Refuted'.
 --
 -- >>> fmap certificateDiscriminant (certifyPurity (Curve 5 1 0))
 -- Holds (-16)
+-- >>> fmap certificateDiscriminant (certifyPurity (Curve 5 0 1))
+-- Holds (-20)
 -- >>> isInconclusive (certifyPurity (Curve 4 1 0))
 -- True
 certifyPurity :: Curve -> Verdict PurityCertificate
