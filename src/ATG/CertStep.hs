@@ -4,12 +4,13 @@
 -- ('Cert' = exact log-price 'Price') rides in the channel lane alongside body
 -- state, and the interface lane carries the data.
 --
--- Three different claims must not be conflated. 'invariantAt' checks equality
--- of spectral values for an invertible local basis change at one fixed cut.
--- 'observeDelta' returns only the before/after observation pair, including
--- when a step moves value between cuts. A non-invertible restriction instead
--- has the one-sided monotonicity expectation @ζ(out) <= ζ(in)@; a decrease is
--- not a failed invariance theorem and 'observeDelta' attaches no verdict.
+-- Three different claims must not be conflated (oracle ledger B5).
+-- 'invariantAt' checks equality of spectral values for an invertible local
+-- basis change at one fixed cut. 'observeDelta' returns only the before/after
+-- observation pair, including when a step moves value between cuts. A
+-- non-invertible restriction instead has the one-sided monotonicity expectation
+-- @ζ(out) <= ζ(in)@; a decrease is not a failed invariance theorem and
+-- 'observeDelta' attaches no verdict.
 --
 -- A 'CertStep' is a body
 --
@@ -177,11 +178,12 @@ cutPrices observe c sp initialState input (CertStep (Step f)) =
   where
     ((_, _), output) = f ((Price 0, initialState), input)
 
--- | Invariance claim at a fixed 'Cut': run the step once from initial ledger
--- 'Price 0' and the supplied initial state, and test @ζ(out) == ζ(in)@ at that
--- cut. This is the claim for an invertible local basis change, not for a
--- general restriction. 'Holds' or 'Refuted' carry @(ζ(in), ζ(out))@;
--- 'Inconclusive' means the cut could not split the input or output tensor.
+-- | Invariance claim at a fixed 'Cut' (oracle ledger B5): run the step once
+-- from initial ledger 'Price 0' and the supplied initial state, and test
+-- @ζ(out) == ζ(in)@ at that cut. This is the claim for an invertible local
+-- basis change, not for a general restriction. 'Holds' or 'Refuted' carry
+-- @(ζ(in), ζ(out))@; 'Inconclusive' means the cut could not split the input
+-- or output tensor.
 --
 -- Conjugation by an invertible matrix preserves exact rank; projection is a
 -- counterexample to using invariance for every step:
@@ -211,11 +213,11 @@ invariantAt observe c sp initialState input step = case cutPrices observe c sp i
     let payload = ObservedPrices c vin vout
      in if lawEq (spectralOps sp) vout vin then Holds payload else Refuted payload
 
--- | Observed @(ζ(in), ζ(out))@ pair at a 'Cut' with no verdict attached, for a
--- step that legitimately changes rank or moves it between cuts. For a
--- non-invertible restriction the directional check is @ζ(out) <= ζ(in)@, not
--- the equality tested by 'invariantAt'. Returns 'Nothing' when the cut cannot
--- split the input or output tensor.
+-- | Observed @(ζ(in), ζ(out))@ pair at a 'Cut' with no verdict attached
+-- (oracle ledger B5), for a step that legitimately changes rank or moves it
+-- between cuts. For a non-invertible restriction the directional check is
+-- @ζ(out) <= ζ(in)@, not the equality tested by 'invariantAt'. Returns
+-- 'Nothing' when the cut cannot split the input or output tensor.
 --
 -- >>> let projection = A.array [2,2] [1,0,0,0] :: RationalMatrix
 -- >>> let projectStep = mkCertStep (\() m -> ((), Price 0, A.mult projection (A.mult m projection)))

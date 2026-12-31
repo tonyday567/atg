@@ -1,23 +1,29 @@
 {-# LANGUAGE RebindableSyntax #-}
 
--- | Stable smooth maxima, entropy bounds and the spectral certificate calculus.
+-- | Stable smooth maxima, entropy bounds and finite spectral certificates.
 --
 -- A weak spectral valuation @ζ : v -> q@ is multiplicative on tensor products
--- (@ζ(A ⊗ B) = ζ(A) ζ(B)@), subadditive on direct sums
--- (@ζ(A ⊕ B) <= ζ(A) + ζ(B)@), monotone under restriction (@A ↝ B@ implies
--- @ζ(A) >= ζ(B)@), and normalised on unit and zero. A classical Strassen point
--- belongs to the stronger additive subclass, where
--- @ζ(A ⊕ B) = ζ(A) + ζ(B)@ and @ζ(⟨r⟩) = r@. Monotonicity, multiplicativity
--- and unit normalisation suffice for lower-bound obstructions; additivity is
--- needed for semiring-homomorphism and full-spectrum duality statements.
+-- (@ζ(A ⊗ B) = ζ(A) ζ(B)@; oracle ledger S1), subadditive on direct sums
+-- (@ζ(A ⊕ B) <= ζ(A) + ζ(B)@; S10), monotone under restriction, and
+-- normalised on unit and zero. A classical Strassen point belongs to the
+-- stronger additive subclass, where @ζ(A ⊕ B) = ζ(A) + ζ(B)@ (S2) and
+-- @ζ(⟨r⟩) = r@ (S4). The library's 'Subadditive' witnesses check only the
+-- weak inequality; a finite equality instance is not a universal additive-law
+-- witness, and no strict additive species is claimed (S2, S10).
 --
--- Thus a point with @ζ(T) > ζ(S)@ refutes @S ↝ T@ ('decide'), while
--- 'priceSup' takes only the maximum over the caller's finite list. It is not
--- the full-spectrum @Q~(a) = min ζ(a)@ or @R~(a) = max ζ(a)@ formula.
--- 'matrixRankPoint' is a genuine additive matrix/gauge example. The
--- archimedean and p-adic constructors use the weaker scalar interface with
--- explicitly supplied restriction witnesses; no arithmetic-to-tensor bridge
--- is asserted.
+-- Thus a point with @ζ(T) > ζ(S)@ refutes @S ↝ T@ through 'decide' (S5).
+-- The asymptotic-rank lower-bound argument is literature prose tied to that
+-- finite obstruction; no asymptotic-rank object or witness exists here (S9).
+-- Additivity is needed for semiring-homomorphism and full-spectrum duality.
+-- 'priceSup' takes only the maximum over the caller's finite list, not the
+-- full-spectrum @Q~(a) = min ζ(a)@ or @R~(a) = max ζ(a)@ formula (S8, B3).
+--
+-- 'matrixRankPoint' supplies exact finite matrix/gauge checks (S6).
+-- 'ATG.Cut.cutMatrixRank' remains a flattening observation, not a packaged
+-- spectral point, and has no product/direct-sum identity claim (S3). The
+-- archimedean and p-adic constructors are finite certificate checks on the
+-- weaker scalar-domain interface with supplied restriction witnesses (S7,
+-- A6, B1), not tensor spectral points or a cross-domain unification.
 --
 -- Codomain choice: the laws need an ordered semiring interface, carried here
 -- explicitly by 'LawOps', rather than 'NumHask.Algebra.Quantale.Quantale'.
@@ -192,9 +198,10 @@ data Spectral v q = Spectral
 
 -- | A named law instance on one supplied value or pair. A list of these is a
 -- finite test suite: 'checkLaws' evaluates exactly those instances and proves
--- no universal quantified law. For 'RestrictionMonotone' the pair is @(A, B)@
--- with the caller's premise that @A@ restricts to @B@ (for example built by
--- extracting a submatrix or scaling by a non-expanding factor).
+-- no universal quantified law (oracle ledger B2). For 'RestrictionMonotone'
+-- the pair is @(A, B)@ with the caller's premise that @A@ restricts to @B@
+-- (for example built by extracting a submatrix or scaling by a non-expanding
+-- factor).
 data LawWitness v q
   = Multiplicative (v, v)
   | Subadditive (v, v)
@@ -204,8 +211,9 @@ data LawWitness v q
 
 -- | Observed (left-hand side) and target/bound (right-hand side) values from
 -- checking a law. Multiplicative and normalised laws test equality with
--- 'lawEq'; subadditive and monotone laws test @observed <= expected@ with
--- 'lawLeq' (for restriction, @ζ(B) <= ζ(A)@).
+-- 'lawEq' (S1); subadditive and monotone laws test @observed <= expected@
+-- with 'lawLeq' (for restriction, @ζ(B) <= ζ(A)@). In particular,
+-- 'Subadditive' never tests the classical direct-sum equality (S2, S10).
 data LawCheck q = LawCheck
   { lawObserved :: [q],
     lawExpected :: [q]
@@ -324,11 +332,14 @@ matrixSubmatrix rows columns m = A.tabulate [length rows, length columns] entry
 matrixRankValue :: RationalMatrix -> Rational
 matrixRankValue m = maybe zero fromIntegral (rationalRank m)
 
--- | Matrix rank as a rational spectral point on rectangular matrices:
--- multiplicative on Kronecker products, additive (hence subadditive) on
--- block-diagonal direct sums, monotone under submatrix restriction, and
--- normalised on the one-by-one one and zero matrices. Unlike the scalar
--- absolute-value constructors below, this is a classical additive example.
+-- | Matrix rank as an exact rational valuation on rectangular matrices, with
+-- finite matrix/gauge witnesses (oracle ledger S6). Its tensor identity is
+-- witnessed on named Kronecker products (S1); direct sums have a named
+-- equality instance (S2), while the stored 'Subadditive' witness checks only
+-- the weak inequality (S10). Submatrix restriction and the designated
+-- one-by-one unit/zero matrices supply the remaining finite checks. These
+-- instances do not prove a universal classical additive law or declare a
+-- strict additive spectral species.
 --
 -- Exact named witnesses for the tensor and direct-sum identities:
 --
@@ -388,8 +399,9 @@ matrixRankPoint =
 
 -- | Archimedean absolute value @|x|@ on rationals as an exact weak scalar
 -- valuation, with restriction witnesses given by scaling by @1/2@. Its domain
--- is the scalar-field semiring with ordinary addition, not tensors; using it
--- as a tensor spectral point would require a separate bridge theorem.
+-- is the scalar-field semiring with ordinary addition, not tensors (oracle
+-- ledger S7, A6, B1). It is a finite certificate-checking example, not a
+-- tensor spectral point or part of a cross-domain duality.
 --
 -- >>> lawsHold archimedeanAbsolutePoint
 -- True
@@ -403,8 +415,8 @@ archimedeanAbsolutePoint = absoluteSpectral "archimedean-absolute" abs (1 / 2)
 -- | p-adic absolute value @|x|_p@ on rationals as an exact weak scalar
 -- valuation, with restriction witnesses given by multiplication by the prime
 -- (which has p-adic absolute value @1/p@). 'Nothing' for non-prime modulus.
--- Like the archimedean constructor, this is a scalar-field example and asserts
--- no tensor norm or tensor restriction bridge.
+-- Like the archimedean constructor, this is a scalar-domain finite certificate
+-- check (oracle ledger S7, A6, B1), not a tensor spectral point.
 --
 -- >>> fmap lawsHold (pAdicAbsolutePoint 3)
 -- Just True
@@ -454,7 +466,7 @@ data RestrictionWitness = RestrictionWitness
 -- | A restriction claim @S ↝ T@: supply tensor @S@ is claimed to restrict to
 -- target tensor @T@, optionally backed by cut-flattening witnesses in
 -- 'claimWitnesses'. Monotonicity requires @ζ(S) >= ζ(T)@ at every spectral
--- point, so one point with @ζ(T) > ζ(S)@ refutes the claim.
+-- point, so one point with @ζ(T) > ζ(S)@ refutes the claim (oracle ledger S5).
 data Claim t = Claim
   { claimName :: String,
     claimSupply :: t,
@@ -471,11 +483,11 @@ data CutClaim q
   deriving (Eq, Show)
 
 -- | Enumerate cuts and spectral points on a claim @S ↝ T@ and return ranked
--- verdicts: 'Refuted' spectral obstructions first, then 'Holds' backed by a
--- caller-verified restriction witness, then 'Inconclusive' (no witness, a
--- rejected witness, or an unsplittable cut). The observation and witness
--- functions determine the value type, so non-matrix spectral points use the
--- same driver.
+-- verdicts (oracle ledger S5): 'Refuted' spectral obstructions first, then
+-- 'Holds' backed by a caller-verified restriction witness, then 'Inconclusive'
+-- (no witness, a rejected witness, or an unsplittable cut). The observation
+-- and witness functions determine the value type, so non-matrix spectral
+-- points use the same driver.
 --
 -- >>> let supply = A.array [2,2] [1,1,1,1] :: RationalMatrix
 -- >>> let target = A.array [2,2] [1,0,0,1] :: RationalMatrix
@@ -527,10 +539,11 @@ matMulMaybe a b = do
     then Nothing
     else Just (A.mult a b)
 
--- | Maximum of valuations over the supplied finite list. When every supplied
--- point obeys the required spectral laws, this finite maximum gives a lower
--- bound. It is not a search over the full spectrum and computes neither the
--- full @Q~(a) = min ζ(a)@ nor @R~(a) = max ζ(a)@ duality formula.
+-- | Maximum of valuations over the supplied finite list (oracle ledger S8,
+-- B3). When every supplied point obeys the required spectral laws, this finite
+-- maximum gives a lower bound. It is not a search over the full spectrum and
+-- computes neither the full @Q~(a) = min ζ(a)@ nor @R~(a) = max ζ(a)@
+-- duality formula.
 --
 -- At @1/9@, the archimedean value is @1/9@ and the 3-adic value is @9@, so the
 -- two-point maximum is exact and order-independent:

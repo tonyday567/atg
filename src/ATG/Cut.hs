@@ -12,7 +12,9 @@
 -- (where 'splitCut' selects the row axes and 'cutMatrixRank' measures the rank
 -- of the flattened matrix). Exact flattening certificates return 'Verdict'
 -- rather than 'Bool' so a bad cut query ('Inconclusive') is not confused with a
--- refuted factorisation ('Refuted').
+-- refuted factorisation ('Refuted'). 'cutMatrixRank' is not packaged as a
+-- 'ATG.Spectral.Spectral' point, and no product or direct-sum identity is
+-- claimed for flattening rank (oracle ledger S3).
 module ATG.Cut
   ( Cut (..),
     cut,
@@ -176,10 +178,16 @@ someSplitRows :: Cut -> SomeTensor a -> Maybe (A.Array a)
 someSplitRows c (SomeTensor tensor) = splitCutRows c tensor
 
 -- | Exact rational matrix rank of a cut flattening. 'Nothing' when a cut axis
--- is out of range for the tensor.
+-- is out of range for the tensor. These diagonal shared-label ranks are finite
+-- instances of @ζ(⟨r⟩) = r@ (oracle ledger S4), not a proof for general @r@
+-- and not a spectral-point packaging of flattening rank (S3).
 --
 -- >>> cutMatrixRank (cut [0]) (sharedLabel @[2, 2, 2] :: F.Array '[2, 2, 2] Rational)
 -- Just 2
+-- >>> cutMatrixRank (cut [0]) (sharedLabel @[3, 3, 3] :: F.Array '[3, 3, 3] Rational)
+-- Just 3
+-- >>> cutMatrixRank (cut [0]) (sharedLabel @[3, 3, 3] :: F.Array '[3, 3, 3] Rational) == Just 2
+-- False
 -- >>> cutMatrixRank (cut [3]) (sharedLabel @[2, 2, 2] :: F.Array '[2, 2, 2] Rational)
 -- Nothing
 cutMatrixRank :: (S.KnownNats s) => Cut -> F.Array s Rational -> Maybe Int

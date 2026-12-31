@@ -1,19 +1,26 @@
--- | Arithmetic tensor geometry as an executable certificate calculus.
+-- | Arithmetic tensor geometry as finite local certificate checking.
 --
--- The central object is a spectral valuation @ζ@: multiplicative on tensor
--- product, subadditive on direct sum, monotone under restriction, and
--- normalised on unit and zero. This weak direct-sum law is not the definition
--- of a classical Strassen point, which is additive on direct sums. The weaker
--- laws still support one-sided restriction obstructions and asymptotic-rank
--- lower bounds; full-spectrum duality belongs to the additive subclass.
+-- The blocker is reducing a claim to finite observations: "ATG.Cut" selects
+-- finite matrices, ranks are integers, "ATG.Price" records rational bits,
+-- and local factors are integer polynomials. 'ATG.Verdict.Verdict' separates
+-- certificates, counterexamples and residuals; "ATG.CertStep" carries the
+-- exact ledger through circuit steps.
 --
--- "ATG.Cut" chooses observations, "ATG.Spectral" evaluates valuations,
--- 'ATG.Verdict.Verdict' separates certificates, counterexamples and residuals,
--- "ATG.Price" records the logarithmic value shadow, and "ATG.CertStep" carries
--- that ledger through circuit steps. 'ATG.Spectral.LawWitness' checks are
--- finite tests, not universal proofs. Scalar absolute values use the same weak
--- interface on their scalar domain; a bridge from them to tensor spectral
--- points requires an additional theorem.
+-- A weak spectral valuation is multiplicative on tensor product (oracle
+-- ledger S1), subadditive on direct sum (S10), monotone under restriction,
+-- and normalised on unit and zero. This is not the classical additive
+-- Strassen law (S2). The asymptotic-rank obstruction argument remains prose
+-- tied to 'ATG.Spectral.decide'; no asymptotic-rank object exists (S5, S9).
+-- 'ATG.Spectral.LawWitness' checks are finite tests, not universal proofs
+-- (B2), and 'ATG.Spectral.priceSup' is a supplied finite maximum rather than
+-- full-spectrum duality (S8, B3).
+--
+-- Matrix rank supplies exact finite matrix/gauge checks (S6). Flattening rank
+-- is not packaged as a spectral point and has no product/sum law claim (S3).
+-- Scalar absolute values use the weaker scalar-domain interface with supplied
+-- restriction witnesses (S7, A6, B1); no cross-domain spectral unification is
+-- claimed. 'Price' distinguishes value from log units (B4), and 'CertStep'
+-- distinguishes invariance, observation and restriction monotonicity (B5).
 module ATG
   ( module ATG.Abc,
     module ATG.ExponentialRing,

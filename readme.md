@@ -4,14 +4,18 @@ Arithmetic tensor geometry over `NumHask.Array`, with exact library witnesses an
 
 ## The one idea
 
-ATG is an executable certificate calculus. A spectral point is a valuation `ζ` from tensors to an ordered semiring with four laws:
+The blocker is reducing a claim to finite local checks. ATG makes that reduction executable: a cut selects a finite matrix, a rank is an integer, a price is rational bits, and a local factor is an integer polynomial. `Verdict` separates a verified certificate (`Holds`), a counterexample (`Refuted`) and the residual left by an incomplete check (`Inconclusive`). Finite samples do not become proofs merely by finding no disagreement.
 
-- multiplicative on tensor product: `ζ(A ⊗ B) = ζ(A) ζ(B)`;
-- subadditive on direct sum: `ζ(A ⊕ B) ≤ ζ(A) + ζ(B)`;
-- monotone under restriction: `A ↝ B` implies `ζ(A) ≥ ζ(B)`;
-- normalised on unit and zero.
+A spectral point is a valuation `ζ` on a supplied domain with four weak laws:
 
-This direct-sum law is deliberately weak. A classical Strassen point satisfies the stronger additive law `ζ(A ⊕ B) = ζ(A) + ζ(B)` and `ζ(⟨r⟩) = r`. Restriction monotonicity, multiplicativity and unit normalisation suffice for one-sided asymptotic-rank obstructions; the additive subclass is needed for the semiring-homomorphism and full-spectrum duality statements. Matrix rank on Kronecker products and block-diagonal direct sums is a concrete classical example. Archimedean and p-adic absolute values are examples of the weaker scalar interface with supplied restriction witnesses; they do not become tensor spectral points without a separate tensor norm and restriction theorem.
+- multiplicative on tensor product: `ζ(A ⊗ B) = ζ(A) ζ(B)` (oracle ledger S1);
+- subadditive on direct sum: `ζ(A ⊕ B) ≤ ζ(A) + ζ(B)` (S10);
+- monotone under restriction, so `ζ(T) > ζ(S)` refutes `S ↝ T` through `decide` (S5);
+- normalised on unit and zero, with finite diagonal-rank instances of `ζ(⟨r⟩) = r` (S4).
+
+This direct-sum law is deliberately weak (S10). A classical Strassen point satisfies the stronger additive law `ζ(A ⊕ B) = ζ(A) + ζ(B)` (S2) and the diagonal law (S4). `matrixRankPoint` has exact matrix/gauge witnesses (S6), but its `LawWitness` family checks only the weak `Subadditive` law. The direct-sum equality doctest in `matrixRankPoint` is one named finite instance, not a witnessed universal additive law, and no strict additive species is claimed (S2, S10). `cutMatrixRank` is a flattening observation, not a packaged `Spectral` point; no product or direct-sum identity is claimed for it (S3).
+
+The literature's one-sided asymptotic-rank obstruction argument is prose tied to the finite `decide` check: no asymptotic-rank object or witness exists here (S5, S9). The semiring-homomorphism and full-spectrum duality statements require the additive subclass. Matrix rank and scalar absolute values are separate instances of finite certificate checking. The archimedean and p-adic constructors use the weaker scalar-domain interface with supplied restriction witnesses, not tensor spectral points or a cross-domain duality (S7, A6, B1).
 
 The core modules follow the path from observation to certificate:
 
@@ -21,9 +25,9 @@ The core modules follow the path from observation to certificate:
 - `ATG.Price` records the logarithmic shadow of a multiplicative value and prices placed wire networks.
 - `ATG.CertStep` carries an exact log-price ledger through circuit transitions.
 
-A `LawWitness` family is a finite set of executable tests, not a proof that a valuation obeys a universal law. Likewise, `priceSup` is the maximum over the points supplied by the caller. It is not a computation over the whole spectrum and does not by itself establish Strassen's full-spectrum formulas `Q̃(a) = min ζ(a)` and `R̃(a) = max ζ(a)`. An empty supplied family has no finite supremum.
+A `LawWitness` family is a finite set of executable tests, not a proof that a valuation obeys a universal law (B2). Likewise, `priceSup` is the maximum over the points supplied by the caller. It is not a computation over the whole spectrum and does not by itself establish Strassen's full-spectrum formulas `Q̃(a) = min ζ(a)` and `R̃(a) = max ζ(a)` (S8, B3). An empty supplied family has no finite supremum.
 
-`Price` stores log-base-two units: `Price b` represents a multiplicative value whose logarithm is `b`, rather than storing that value itself. Tensor composition adds bits and its unit is `Price 0`; joining alternatives takes the larger exponent. In `ATG.CertStep`, `invariantAt` tests equality under an invertible local basis change at a fixed cut, whereas `observeDelta` returns the before/after observation pair without imposing equality. A non-invertible restriction may lower the value; its expected monotonicity is `ζ(out) ≤ ζ(in)`, not invariance. Moving a value between cuts is also an observation change, not automatically a refutation.
+`Price` stores log-base-two units: `Price b` represents a multiplicative value whose logarithm is `b`, rather than storing that value itself (B4). Tensor composition adds bits and its unit is `Price 0`; joining alternatives takes the larger exponent. In `ATG.CertStep`, `invariantAt` tests equality under an invertible local basis change at a fixed cut, whereas `observeDelta` returns the before/after observation pair without imposing equality. A non-invertible restriction may lower the value; its expected monotonicity is `ζ(out) ≤ ζ(in)`, not invariance. Moving a value between cuts is also an observation change, not automatically a refutation (B5).
 
 ## Examples
 

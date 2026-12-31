@@ -5,10 +5,10 @@
 -- | Placed tensors, wire-network prices and exact logarithmic value prices.
 --
 -- 'Price' stores a base-two logarithm of a multiplicative spectral value, not
--- the value itself: @Price b@ represents a value @v@ with @log_2 v = b@.
--- Tensor composition adds these log units and joining alternatives takes
--- their maximum. This is separate from the planar 'Wire' prices, whose widths
--- and dimensions are computed in 'Double'.
+-- the value itself: @Price b@ represents a value @v@ with @log_2 v = b@
+-- (oracle ledger B4). Tensor composition adds these log units and joining
+-- alternatives takes their maximum. This is separate from the planar 'Wire'
+-- prices, whose widths and dimensions are computed in 'Double'.
 module ATG.Price
   ( Price (..),
     priceTensor,
@@ -83,7 +83,8 @@ networkPrice :: [Wire] -> Double
 networkPrice = sum . fmap wirePrice
 
 -- | Exact logarithmic price in bits: @priceBits = log_2@ of a multiplicative
--- spectral value. Unit price is @0@ bits; multiplying constituents adds bits.
+-- spectral value (oracle ledger B4). Unit price is @0@ bits; multiplying
+-- constituents adds bits.
 --
 -- For additive *cost* budgets use the sign that makes larger cost larger in
 -- your domain (negate bits to read a value price as a cost price); this type

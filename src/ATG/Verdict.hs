@@ -7,7 +7,9 @@
 -- 'Maybe' and 'Bool' collapse distinct outcomes. An exact certificate check
 -- either verifies its witness ('Holds') or exhibits a mismatch ('Refuted'); a
 -- finite sample search that finds no counterexample has only checked a sample
--- ('Inconclusive'), which is neither a proof nor a refutation.
+-- ('Inconclusive'), which is neither a proof nor a refutation. This residual
+-- discipline also governs finite 'ATG.Spectral.LawWitness' tests (oracle
+-- ledger B2).
 --
 -- 'Maybe' remains the right return type for input validation and partial
 -- numerical formulas (malformed parameters, non-prime moduli where a function
