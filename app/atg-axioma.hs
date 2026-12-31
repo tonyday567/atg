@@ -13,6 +13,7 @@ import Circuit.Tensor (Bias (..))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe, isNothing)
 import Data.These (These (..))
+import NumHask.Array qualified as A
 import NumHask.Array.Fixed qualified as F
 import NumHask.Array.Shape qualified as S
 import NumHask.Free.Carriers (MinPlus (..))
@@ -263,9 +264,27 @@ decideResults :: [Verdict (CutClaim Rational)]
 decideResults =
   decide
     someSplitRows
+    witnessVerifies
     [cut [0], cut [3]]
     [matrixRankPoint]
     (Claim "rank-one supply cannot restrict to diagonal" (SomeTensor decideSupplyTensor) (SomeTensor decideTargetTensor) [])
+
+identityRational, unitRational :: RationalMatrix
+identityRational = A.array [2, 2] [1, 0, 0, 1]
+unitRational = A.array [1, 1] [1]
+
+restrictionLeft, restrictionRight :: RationalMatrix
+restrictionLeft = A.array [1, 2] [1, 0]
+restrictionRight = A.array [2, 1] [1, 0]
+
+scalarDecideResults :: [Verdict (CutClaim Rational)]
+scalarDecideResults =
+  decide
+    (\_ value -> Just value)
+    (\_ _ _ -> False)
+    [cut [0]]
+    [archimedeanAbsolutePoint]
+    (Claim "non-matrix spectral point" (1 :: Rational) 4 [])
 
 supportPolytopeCheck :: MomentPolytope Double
 supportPolytopeCheck =
@@ -410,7 +429,7 @@ checks =
     Check "nearest divisible rounding and shared error rates match Chapter 9" (nearestDivisible 5 ((-64) - 1 / 8) == Just (-64) && fmap denominatorPenalty (errorRates 1 99 0.001) == Just 0.01 && fmap (\rates -> survivingFraction rates > 0 && survivingFraction rates < 1) (errorRates 1 99 0.001) == Just True),
     Check "the finite planar capacity bound exceeds 1418 wires" (case errorRates 1 99 0.001 of Just rates -> fmap (\bound -> bound > 1418 && bound < 1419) (wireCapacityBound rates (PlanarData 1500 1 3000 1.5) 1024) == Just True && isNothing (wireCapacityBound rates (PlanarData 1500 1 3000 1.5) 0); Nothing -> False),
     Check "modular tail rates divisibility exponents and strict cutoffs agree" (let alpha = logBase 2 (1 + 3 * 0.001); rates = fromMaybe (error "invalid rates") (errorRates 1 99 0.001) in fmap (\rate -> abs rate < 1e-12) (normTailRate 2 alpha 0.001) == Just True && fmap (< 0) (normTailRate 2 (alpha + 0.01) 0.001) == Just True && divisibilityExponent 2 6 8 2 == Just 0 && divisibilityExponent 2 6 8 3 == Just 8 && fmap (\fraction -> abs (fraction - 0.984) < 1e-12) (survivingTerms rates 0.005 0.011) == Just True && isNothing (survivingTerms rates 0.005 0.01)),
-    Check "signed permutations and boundary propagation have exact modular witnesses" (signedPermutationGram [[2, 0], [1, 1]] == Just [[3, 0], [0, 3]] && modularGrid 2 [1, 0, 1] [0, 1, 1] == Just [[1, 0, 1], [1, 1, 0], [0, 1, 1]] && isNothing (signedPermutationGram [[1, 2], [3]])),
+    Check "signed permutations and boundary propagation have exact modular witnesses" (signedPermutationGram (A.array [2, 2] [2, 0, 1, 1]) == Just (A.array [2, 2] [3, 0, 0, 3]) && modularGrid 2 [1, 0, 1] [0, 1, 1] == Just [[1, 0, 1], [1, 1, 0], [0, 1, 1]] && isNothing (signedPermutationGram (A.array [2, 2] [1, 2, 3]))),
     Check "the refined planar estimate reduces to the exact mod-two bound" (refinedPlanarBound (ErrorRates 0 0 1) 1.5 0 0 1.5 == Just 1.5),
     Check "quadratic units traces and transfer preserve exact arithmetic" (let quadraticUnit = fromMaybe (error "invalid unit") (powerQuadratic 2 (Quadratic 1 1 :: Quadratic Int)); transfer = quadraticTransfer (F.array @'[1] [1]) (F.array [1]) (F.array [1]) in normQuadratic quadraticUnit == 1 && traceQuadratic quadraticUnit == 6 && fmap (\result -> twoErrorDenominatorBits result == 0 && twoErrorDivisibleBits result == 1 && twoErrorEpsilon result == 0) transfer == Just True && cubicTrace (F.array @'[2] [1, 2] :: F.Array '[2] Int) zero zero == F.array [3, 6]),
     Check "certificate and Minkowski budgets retain their precision tradeoffs" (certificateDenominatorBits 2 3 == Just 6 && fmap (\value -> abs (value - 2.4) < 1e-12) (certificateVariationBound 2 6 2 0.1) == Just True && fmap (> 0) (minkowskiVolumeBudget (TraceBudget 0.9 0.1 10 1000 1 1)) == Just True && isNothing (certificateVariationBound 2 6 0.5 0.1)),
@@ -429,7 +448,7 @@ checks =
     Check "position tests retain exactly the guessed register and erasure leaves the guess wire" (positionTest @3 0 == Just (F.array [1, 0, 0]) && positionTest @3 1 == Just (F.array [0, 1, 0]) && positionTest @3 2 == Just (F.array [0, 0, 1]) && isNothing (positionTest @3 3) && erasedPosition @3 == F.ident),
     Check "position gains pair counts and parameter choices match Chapter 15" (positionGain 65536 == Just 8 && pairLabelSize 3 == Just 3 && pairLabelSize 4 == Just 6 && positionChoiceContradiction applicationChoice && upperOverhead applicationChoice < 6 && lowerOverhead applicationChoice == 7),
     Check "abc margins and three-probe local minima match the application ledger" (abcRadical applicationAbc == 30 && abcHeightRatio applicationAbc > 0.7 && abcHeightRatio applicationAbc < 0.702 && abcMargin applicationAbc > 0.298 && abcMargin applicationAbc < 0.3 && fmap (near (-logBase 2 72)) (placewiseMinimumNorms (1 :| [8, 9])) == Just True),
-    Check "rational and prime-field elimination distinguish powers from labels" (rationalRank [[1, 0], [1, 2]] == Just 2 && modularRank 2 [[1, 0], [1, 2]] == Just 1 && modularRank 2 [[1, 0, 0], [0, 0, 1]] == Just 2 && isNothing (rationalRank [[1], [2, 3]])),
+    Check "rational and prime-field elimination distinguish powers from labels" (rationalRank (A.array [2, 2] [1, 0, 1, 2]) == Just 2 && modularRank 2 (A.array [2, 2] [1, 0, 1, 2]) == Just 1 && modularRank 2 (A.array [2, 3] [1, 0, 0, 0, 0, 1]) == Just 2 && isNothing (rationalRank (A.array [2, 2] [1, 2, 3]))),
     Check "masked value tensors gain one digit while direct digits gain nothing" (valueCutRank False [0, 1] maskedValueTerms == Just 4 && valueCutRank False [0, 1, 2] maskedValueTerms == Just 8 && fmap digitGainBits (digitRanks 2 1 1 DirectDigit) == Just 0 && fmap digitGainBits (digitRanks 2 1 1 DifferenceDigit) == Just 1 && fmap digitGainBits (digitRanks 2 1 2 DifferenceDigit) == Just 1),
     Check "separate auxiliary recovery and normalized excess match Chapter 16" (jointRecoveryGains 2 1 == Just (1, 1, 0) && normalizedExcess 2 12 8 2 == Just 1 && isNothing (normalizedExcess 0 12 8 2)),
     Check "degree and pressure bounds expose all three affine slopes" (degreeRatioBound 2 == Just 1 && pressureSlope 0 0 == Just 0 && pressureSlope 0 2 == Just 3 && pressureSlope 4 2.5 == Just 1 && pressureCrossover 4 == Just 3 && isNothing (pressureSlope 4 3)),
@@ -447,7 +466,7 @@ checks =
     Check "Spectral laws hold in Rational and Double codomains and catch tampered valuations" (lawsHold matrixRankPoint && lawsHold archimedeanAbsolutePoint && fmap lawsHold (pAdicAbsolutePoint 2) == Just True && fmap lawsHold (pAdicAbsolutePoint 3) == Just True && lawsHold doubleAbsPoint && not (lawsHold (archimedeanAbsolutePoint {spectralValue = \x -> abs x + 1}))),
     Check "quantale carrier MinPlus supports the four laws with explicit LawOps" (lawsHold logMinPlusPoint && not (lawsHold (logMinPlusPoint {spectralValue = \x -> MinPlus (logBase 2 x + 1)}))),
     Check "decide ranks spectral Refuted obstructions ahead of Inconclusive and carries numbers" (case decideResults of [first, second] -> (case first of Refuted (CutObserved c _ zs zt) -> cutAxes c == [0] && zs == 1 && zt == 2; _ -> False) && (case second of Inconclusive (CutUnobservable c) -> cutAxes c == [3]; _ -> False); _ -> False),
-    Check "priceSup computes supremum of spectral point values" (priceSup [matrixRankPoint] [[1, 0], [0, 1]] == Just 2 && priceSup ([] :: [Spectral RationalMatrix Rational]) [[1]] == Nothing),
+    Check "priceSup computes supremum of spectral point values" (priceSup [matrixRankPoint] identityRational == Just 2 && priceSup ([] :: [Spectral RationalMatrix Rational]) unitRational == Nothing),
     Check "Convex.support equals Functional.supportFunction on a worked marginal polytope (linear support, not entropy max)" (all (\w -> support (Point w 0) supportHull == supportFunction (Marginals (Triple [w, 0] [0] [0])) supportPolytopeCheck) [2, -1, 1 / 2] && abs (support (Point 2 0) supportHull - entropyValue (quantumResult (quantumEntropy (Triple 1 0 0) supportPolytopeCheck))) > 0.1),
     Check "accrete is associative with stateful non-commuting cert-carrying bodies and Price ledger starts at unit" (accreteAssociative && (case runCertStep (accrete (accrete certStepF certStepG) certStepH) (Price 0) 2 3 of (c, s, o) -> priceBits c == 81 && s == 13 && o == 25)),
     Check "accrete cert accumulation mutant (resetting ledger between steps) drops the first delta" (case (runCertStep (accrete certStepF certStepG) (Price 0) 2 3, runCertStep (accrete (zeroLedgerOut certStepF) (zeroLedgerOut certStepG)) (Price 0) 2 3) of ((c1, _, _), (c2, _, _)) -> priceBits c1 == 13 && priceBits c2 == 0 && c1 /= c2),
@@ -459,10 +478,13 @@ checks =
     Check "invariantAt refutes a non-invertible restriction where rank drops (invariance mutant)" (observedValues (invariantAt splitCutRows (cut [0]) matrixRankPoint () sharedLabel projectCertStep) == Just (2, 1) && isRefuted (invariantAt splitCutRows (cut [0]) matrixRankPoint () sharedLabel projectCertStep)),
     Check "observeDelta records non-invertible price reduction without a Refuted verdict and Nothing on a bad cut" (observeDelta splitCutRows (cut [0]) matrixRankPoint () sharedLabel projectCertStep == Just (2, 1) && observeDelta splitCutRows (cut [9]) matrixRankPoint () invarianceTensor basisChangeCertStep == Nothing),
     Check "axis swap at a fixed cut is a cut change that moves price from cut 1 to cut 0 via observeDelta" (case (observeDelta splitCutRows (cut [0]) matrixRankPoint () invarianceTensor swapCertStep, splitCutRows (cut [1]) invarianceTensor) of (Just (vin0, vout0), Just movedFromCut1) -> (vin0, vout0) == (1, 2) && vout0 == spectralValue matrixRankPoint movedFromCut1; _ -> False),
-    Check "decide constructs Holds on a verified restriction witness and ranks Holds between Refuted and Inconclusive" (case decide (\_ m -> Just m) [cut [1], cut [0]] [matrixRankPoint] (Claim "verified cut restriction" [[1, 0], [0, 1]] [[1]] [RestrictionWitness (cut [0]) [[1, 0]] [[1], [0]]]) of [Holds (CutObserved cH _ zs zt), Inconclusive (CutObserved cI _ _ _)] -> cH == cut [0] && (zs, zt) == (2, 1) && cI == cut [1]; _ -> False),
+    Check "decide constructs Holds on a verified restriction witness and ranks Holds between Refuted and Inconclusive" (case decide (\_ m -> Just m) witnessVerifies [cut [1], cut [0]] [matrixRankPoint] (Claim "verified cut restriction" identityRational unitRational [RestrictionWitness (cut [0]) restrictionLeft restrictionRight]) of [Holds (CutObserved cH _ zs zt), Inconclusive (CutObserved cI _ _ _)] -> cH == cut [0] && (zs, zt) == (2, 1) && cI == cut [1]; _ -> False),
     Check
       "decide witness mutant (wrong multiplier product or rank-increasing target) never constructs Holds"
-      ((not (any isHolds (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "bad witness" [[1, 0], [0, 1]] [[1]] [RestrictionWitness (cut [0]) [[0, 0]] [[1], [0]]])))) && (not (any isHolds (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "witness cannot override refutation" [[1]] [[1, 0], [0, 1]] [RestrictionWitness (cut [0]) [[1], [0]] [[1, 0]]]))))),
+      ((not (any isHolds (decide (\_ m -> Just m) witnessVerifies [cut [0]] [matrixRankPoint] (Claim "bad witness" identityRational unitRational [RestrictionWitness (cut [0]) (A.array [1, 2] [0, 0]) restrictionRight])))) && (not (any isHolds (decide (\_ m -> Just m) witnessVerifies [cut [0]] [matrixRankPoint] (Claim "witness cannot override refutation" unitRational identityRational [RestrictionWitness (cut [0]) restrictionRight restrictionLeft]))))),
+    Check
+      "decide drives a non-matrix scalar spectral point through the same observation pipeline"
+      (case scalarDecideResults of [Refuted (CutObserved c name zs zt)] -> c == cut [0] && name == "archimedean-absolute" && (zs, zt) == (1, 4); _ -> False),
     Check
       "non-commuting pair observed price gap is a strict lower bound on full family price spread and mutant sum fails"
       (nonCommGap == 2 && nonCommGap < familyLedgerSpread && nonCommLeftBits + nonCommRightBits > familyLedgerSpread)

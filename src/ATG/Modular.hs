@@ -16,12 +16,15 @@ import ATG.Functional (shannonEntropy)
 import ATG.TwoError (ErrorRates (..), validErrorRates)
 import Control.Monad (replicateM)
 import Data.List (permutations)
+import NumHask.Array qualified as A
+import NumHask.Array.Shape qualified as S
 import NumHask.Prelude
 import Prelude qualified as P
 
 -- $setup
 -- >>> :m -Prelude
 -- >>> :set -XRebindableSyntax
+-- >>> import NumHask.Array qualified as A
 -- >>> import NumHask.Prelude
 -- >>> import ATG.Modular
 -- >>> import ATG.TwoError
@@ -74,27 +77,39 @@ survivingTerms rates normCutoff divisibleCutoff
   | otherwise = Just (1 - normCutoff - divisibleCutoff)
 
 -- | Average @(VQ)^T(VQ)@ over every column sign and permutation of a finite
--- rational matrix. This enumerates the exact finite distribution.
+-- rational matrix. This enumerates the exact finite distribution. The computed
+-- Gram matrix uses the same dynamic array carrier as the rank and spectral APIs.
 --
--- >>> signedPermutationGram [[2,0],[1,1]]
--- Just [[3 :% 1,0 :% 1],[0 :% 1,3 :% 1]]
--- >>> signedPermutationGram [[1,2],[3]]
+-- >>> signedPermutationGram (A.array [2,2] [2,0,1,1]) == Just (A.array [2,2] [3,0,0,3])
+-- True
+-- >>> signedPermutationGram (A.array [2,2] [1,2,3])
 -- Nothing
-signedPermutationGram :: [[Rational]] -> Maybe [[Rational]]
-signedPermutationGram [] = Nothing
-signedPermutationGram rows@(first : _)
-  | null first || any ((/= columns) . length) rows = Nothing
-  | otherwise = Just [[sum (fmap (entry row column) transforms) / fromIntegral (length transforms) | column <- indices] | row <- indices]
+signedPermutationGram :: A.Array Rational -> Maybe (A.Array Rational)
+signedPermutationGram matrix = do
+  (rows, columnCount) <- matrixDimensions
+  if rows == 0 || columnCount == 0
+    then Nothing
+    else Just (A.tabulate [columns, columns] averageEntry)
   where
-    columns = length first
+    matrixDimensions
+      | A.rank matrix == 2 && A.validate matrix = Just (S.getDim 0 (A.shape matrix), S.getDim 1 (A.shape matrix))
+      | otherwise = Nothing
+    columns = S.getDim 1 (A.shape matrix)
     indices = [0 .. columns - 1]
     transforms = [(order, signs) | order <- permutations indices, signs <- replicateM columns [1, -1]]
-    entry row column (order, signs) = sum [(value !! row) * (value !! column) | value <- transformed]
-      where
-        transformed = [[source !! (order !! index) * (signs !! index) | index <- indices] | source <- rows]
+    transformed order signs source row = (matrix `A.index` [source, order !! row]) * (signs !! row)
+    averageEntry [row, column] =
+      sum
+        [ sum [transformed order signs source row * transformed order signs source column | source <- [0 .. S.getDim 0 (A.shape matrix) - 1]]
+        | (order, signs) <- transforms
+        ]
+        / fromIntegral (length transforms)
+    averageEntry _ = error "signedPermutationGram: non-matrix index"
 
 -- | Complete a square grid with @z = -u-v (mod d)@ from its west and south
--- boundaries. Rows run northward and columns run eastward.
+-- boundaries. Rows run northward and columns run eastward. Row lists remain the
+-- carrier here: this is a recursively defined boundary/grid datum, not an
+-- elimination or matrix-multiplication input.
 --
 -- >>> modularGrid 2 [1,0,1] [0,1,1]
 -- Just [[1,0,1],[1,1,0],[0,1,1]]

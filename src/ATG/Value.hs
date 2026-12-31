@@ -36,6 +36,8 @@ finite :: Double -> Bool
 finite value = not (P.isNaN value || P.isInfinite value)
 
 -- | Indicator rows for the distinct labels, with columns in first-appearance order.
+-- These stay explicit rows for inspection; 'labelRank' counts distinct labels
+-- directly and does not allocate or eliminate this matrix.
 --
 -- >>> labelMatrix ([0,2,0,1] :: [Int])
 -- [[1,0,0],[0,1,0],[1,0,0],[0,0,1]]

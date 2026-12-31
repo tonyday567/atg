@@ -51,6 +51,7 @@ module ATG.Spectral
     RestrictionWitness (..),
     CutClaim (..),
     decide,
+    witnessVerifies,
     priceSup,
   )
 where
@@ -63,6 +64,8 @@ import ATG.Verdict (Verdict (..), isHolds)
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
+import NumHask.Array qualified as A
+import NumHask.Array.Shape qualified as S
 import NumHask.Free.Carriers (MinPlus (..))
 import NumHask.Prelude
 import Prelude qualified as P
@@ -71,6 +74,7 @@ import Prelude qualified as P
 -- >>> :m -Prelude
 -- >>> :set -XRebindableSyntax
 -- >>> import Data.List.NonEmpty (NonEmpty (..))
+-- >>> import NumHask.Array qualified as A
 -- >>> import NumHask.Prelude
 -- >>> import ATG.Cut (cut)
 -- >>> import NumHask.Free.Carriers (MinPlus (..))
@@ -257,48 +261,55 @@ lawsVerdict s = case [w | (w, v) <- checkLaws s, not (isHolds v)] of
 lawsHold :: Spectral v q -> Bool
 lawsHold = isHolds . lawsVerdict
 
--- | Rectangular matrix as rows of exact rationals.
-type RationalMatrix = [[Rational]]
+-- | Rectangular matrix with a runtime shape and exact rational entries.
+type RationalMatrix = A.Array Rational
+
+matrixDimensions :: A.Array a -> Maybe (Int, Int)
+matrixDimensions m
+  | A.rank m == 2 && A.validate m = Just (S.getDim 0 (A.shape m), S.getDim 1 (A.shape m))
+  | otherwise = Nothing
+
+theDimensions :: A.Array a -> (Int, Int)
+theDimensions = fromMaybe (error "ATG.Spectral: expected a valid matrix") . matrixDimensions
 
 -- | Kronecker product of two rational matrices.
 --
--- >>> kronecker [[1, 2]] [[0, 3]]
--- [[0 :% 1,3 :% 1,0 :% 1,6 :% 1]]
+-- >>> kronecker (A.array [1,2] [1,2]) (A.array [1,2] [0,3]) == A.array [1,4] [0,3,0,6]
+-- True
 kronecker :: RationalMatrix -> RationalMatrix -> RationalMatrix
-kronecker a b = [[x * y | x <- rowA, y <- rowB] | rowA <- a, rowB <- b]
+kronecker a b = A.tabulate [rowsA * rowsB, columnsA * columnsB] entry
+  where
+    (rowsA, columnsA) = theDimensions a
+    (rowsB, columnsB) = theDimensions b
+    entry [row, column] = (a `A.index` [row `P.div` rowsB, column `P.div` columnsB]) * (b `A.index` [row `P.mod` rowsB, column `P.mod` columnsB])
+    entry _ = error "kronecker: non-matrix index"
 
 -- | Block-diagonal direct sum @A ⊕ B@ of two rational matrices.
 --
--- >>> matrixDirectSum [[1, 2]] [[3]]
--- [[1 :% 1,2 :% 1,0 :% 1],[0 :% 1,0 :% 1,3 :% 1]]
+-- >>> matrixDirectSum (A.array [1,2] [1,2]) (A.array [1,1] [3]) == A.array [2,3] [1,2,0,0,0,3]
+-- True
 matrixDirectSum :: RationalMatrix -> RationalMatrix -> RationalMatrix
-matrixDirectSum a b = topRows <> bottomRows
+matrixDirectSum a b = A.tabulate [rowsA + rowsB, columnsA + columnsB] entry
   where
-    widthA = maximum (0 : fmap length a)
-    widthB = maximum (0 : fmap length b)
-    topRows = fmap (\row -> row <> replicate widthB zero) a
-    bottomRows = fmap (\row -> replicate widthA zero <> row) b
+    (rowsA, columnsA) = theDimensions a
+    (rowsB, columnsB) = theDimensions b
+    entry [row, column]
+      | row < rowsA && column < columnsA = a `A.index` [row, column]
+      | row >= rowsA && column >= columnsA = b `A.index` [row - rowsA, column - columnsA]
+      | otherwise = zero
+    entry _ = error "matrixDirectSum: non-matrix index"
 
 -- | Submatrix restriction by row and column index lists. Out-of-range indices
 -- contribute zero; spectral witnesses use valid indices so @B@ is literally a
 -- submatrix (linear restriction) of @A@.
 --
--- >>> matrixSubmatrix [0, 2] [0, 1] [[1, 0, 2], [0, 1, 0], [2, 0, 4]]
--- [[1 :% 1,0 :% 1],[2 :% 1,0 :% 1]]
+-- >>> matrixSubmatrix [0,2] [0,1] (A.array [3,3] [1,0,2,0,1,0,2,0,4]) == A.array [2,2] [1,0,2,0]
+-- True
 matrixSubmatrix :: [Int] -> [Int] -> RationalMatrix -> RationalMatrix
-matrixSubmatrix rows cols m = fmap (\i -> fmap (\j -> cell i j) cols) rows
+matrixSubmatrix rows columns m = A.tabulate [length rows, length columns] entry
   where
-    cell i j = case indexAt m i of
-      Nothing -> zero
-      Just row -> fromMaybe zero (indexAt row j)
-
-indexAt :: [a] -> Int -> Maybe a
-indexAt xs k
-  | k < 0 = Nothing
-  | otherwise = case (xs, k) of
-      ([], _) -> Nothing
-      (x : _, 0) -> Just x
-      (_ : rest, n) -> indexAt rest (n - 1)
+    entry [row, column] = fromMaybe zero (m A.!? [rows !! row, columns !! column])
+    entry _ = error "matrixSubmatrix: non-matrix index"
 
 matrixRankValue :: RationalMatrix -> Rational
 matrixRankValue m = maybe zero fromIntegral (rationalRank m)
@@ -306,7 +317,7 @@ matrixRankValue m = maybe zero fromIntegral (rationalRank m)
 -- | Matrix rank as a rational spectral point on rectangular matrices:
 -- multiplicative on Kronecker products, additive (hence subadditive) on
 -- block-diagonal direct sums, monotone under submatrix restriction, and
--- normalised on @[[1]]@ and @[[0]]@.
+-- normalised on the one-by-one one and zero matrices.
 matrixRankPoint :: Spectral RationalMatrix Rational
 matrixRankPoint =
   Spectral
@@ -314,21 +325,21 @@ matrixRankPoint =
       spectralValue = matrixRankValue,
       spectralTensor = kronecker,
       spectralSum = matrixDirectSum,
-      spectralUnit = [[one]],
-      spectralZero = [[zero]],
+      spectralUnit = A.array [1, 1] [one],
+      spectralZero = A.array [1, 1] [zero],
       spectralOps = semiringLawOps,
       spectralLaws =
-        [ Multiplicative ([[1, 2], [2, 4]], [[1, 0], [0, 3]]),
+        [ Multiplicative (A.array [2, 2] [1, 2, 2, 4], A.array [2, 2] [1, 0, 0, 3]),
           Multiplicative (fullTwo, invertibleThree),
-          Subadditive (fullTwo, [[2, 1]]),
+          Subadditive (fullTwo, A.array [1, 2] [2, 1]),
           RestrictionMonotone (restrictedSource, matrixSubmatrix [0, 2] [0, 1] restrictedSource),
           Normalised
         ]
     }
   where
-    fullTwo = [[1, 0], [0, 2]]
-    invertibleThree = [[1, 1, 0], [0, 1, 1], [1, 0, 1]]
-    restrictedSource = [[1, 0, 2], [0, 1, 0], [2, 0, 4]]
+    fullTwo = A.array [2, 2] [1, 0, 0, 2]
+    invertibleThree = A.array [3, 3] [1, 1, 0, 0, 1, 1, 1, 0, 1]
+    restrictedSource = A.array [3, 3] [1, 0, 2, 0, 1, 0, 2, 0, 4]
 
 -- | Archimedean absolute value @|x|@ on rationals as an exact rational spectral
 -- point, with restriction witnesses given by scaling by @1/2@.
@@ -378,8 +389,8 @@ absoluteSpectral name value scale =
     pairs = [(2 / 3, -(3 / 5)), (9 / 4, 8 / 27), (-(5 / 2), 5 / 2)]
 
 -- | Caller-supplied linear restriction witness at a cut: multipliers @(U, V)@
--- claiming @U * supplyFlat * V == targetFlat@. 'decide' verifies the exact
--- matrix product before constructing 'Holds'.
+-- claiming @U * supplyFlat * V == targetFlat@. 'decide' checks the supplied
+-- witness verifier before constructing 'Holds'.
 data RestrictionWitness = RestrictionWitness
   { witnessCut :: Cut,
     witnessLeft :: RationalMatrix,
@@ -408,33 +419,38 @@ data CutClaim q
 
 -- | Enumerate cuts and spectral points on a claim @S ↝ T@ and return ranked
 -- verdicts: 'Refuted' spectral obstructions first, then 'Holds' backed by a
--- verified caller-supplied restriction witness, then 'Inconclusive' (no
--- witness, a witness that fails exact verification, or an unsplittable cut).
+-- caller-verified restriction witness, then 'Inconclusive' (no witness, a
+-- rejected witness, or an unsplittable cut). The observation and witness
+-- functions determine the value type, so non-matrix spectral points use the
+-- same driver.
 --
--- >>> let supply = [[1, 1], [1, 1]] :: RationalMatrix
--- >>> let target = [[1, 0], [0, 1]] :: RationalMatrix
--- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "rank obstruction" supply target []))
+-- >>> let supply = A.array [2,2] [1,1,1,1] :: RationalMatrix
+-- >>> let target = A.array [2,2] [1,0,0,1] :: RationalMatrix
+-- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) witnessVerifies [cut [0]] [matrixRankPoint] (Claim "rank obstruction" supply target []))
 -- [Refuted ()]
--- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "rank consistent" target supply []))
+-- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) witnessVerifies [cut [0]] [matrixRankPoint] (Claim "rank consistent" target supply []))
 -- [Inconclusive ()]
--- >>> let witness = RestrictionWitness (cut [0]) [[1, 0]] [[1], [0]]
--- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) [cut [0]] [matrixRankPoint] (Claim "verified restriction" [[1, 0], [0, 1]] [[1]] [witness]))
+-- >>> let witness = RestrictionWitness (cut [0]) (A.array [1,2] [1,0]) (A.array [2,1] [1,0])
+-- >>> fmap (fmap (const ())) (decide (\_ m -> Just m) witnessVerifies [cut [0]] [matrixRankPoint] (Claim "verified restriction" (A.array [2,2] [1,0,0,1]) (A.array [1,1] [1]) [witness]))
 -- [Holds ()]
+-- >>> fmap (fmap (const ())) (decide (\_ x -> Just x) (\_ _ _ -> False) [cut [0]] [archimedeanAbsolutePoint] (Claim "scalar obstruction" (1 :: Rational) 4 []))
+-- [Refuted ()]
 decide ::
-  (Cut -> t -> Maybe RationalMatrix) ->
+  (Cut -> t -> Maybe v) ->
+  (RestrictionWitness -> v -> v -> Bool) ->
   [Cut] ->
-  [Spectral RationalMatrix q] ->
+  [Spectral v q] ->
   Claim t ->
   [Verdict (CutClaim q)]
-decide observe cuts points claim = sortOnPriority (concatMap perCut cuts)
+decide observe verifyWitness cuts points claim = sortOnPriority (concatMap perCut cuts)
   where
     perCut c = fmap (perPoint c) points
     perPoint c sp = case (observe c (claimSupply claim), observe c (claimTarget claim)) of
-      (Just supplyMat, Just targetMat) ->
-        let zs = spectralValue sp supplyMat
-            zt = spectralValue sp targetMat
+      (Just supplyValue, Just targetValue) ->
+        let zs = spectralValue sp supplyValue
+            zt = spectralValue sp targetValue
             payload = CutObserved c (spectralName sp) zs zt
-            witnessed = any (\w -> witnessCut w == c && witnessVerifies w supplyMat targetMat) (claimWitnesses claim)
+            witnessed = any (\w -> witnessCut w == c && verifyWitness w supplyValue targetValue) (claimWitnesses claim)
          in if not (lawLeq (spectralOps sp) zt zs)
               then Refuted payload
               else if witnessed then Holds payload else Inconclusive payload
@@ -444,24 +460,19 @@ decide observe cuts points claim = sortOnPriority (concatMap perCut cuts)
     priority (Holds _) = 1
     priority (Inconclusive _) = 2
 
+-- | Verify a matrix restriction witness by exact dynamic-array multiplication.
 witnessVerifies :: RestrictionWitness -> RationalMatrix -> RationalMatrix -> Bool
 witnessVerifies w supplyMat targetMat = case matMulMaybe (witnessLeft w) supplyMat >>= \us -> matMulMaybe us (witnessRight w) of
   Just productMat -> productMat == targetMat
   Nothing -> False
 
 matMulMaybe :: RationalMatrix -> RationalMatrix -> Maybe RationalMatrix
-matMulMaybe a b = case (a, b) of
-  (a0 : _, b0 : _) ->
-    let inner = length a0
-        colsB = length b0
-     in if inner == length b
-          && all (\r -> length r == inner) a
-          && all (\r -> length r == colsB) b
-          then
-            let cols = [[fromMaybe zero (indexAt row j) | row <- b] | j <- [0 .. colsB - 1]]
-             in Just [[sum (zipWith (*) row col) | col <- cols] | row <- a]
-          else Nothing
-  _ -> Nothing
+matMulMaybe a b = do
+  (rowsA, inner) <- matrixDimensions a
+  (rowsB, _columnsB) <- matrixDimensions b
+  if rowsA == 0 || inner == 0 || rowsB == 0 || inner /= rowsB
+    then Nothing
+    else Just (A.mult a b)
 
 -- | Supremum of valuations over a supplied finite list of spectral points: a
 -- lower bound on the price when the points satisfy the spectral laws.

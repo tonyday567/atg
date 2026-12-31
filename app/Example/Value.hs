@@ -11,6 +11,7 @@ module Main (main) where
 import ATG.Rank
 import ATG.Value
 import Data.List (nub)
+import NumHask.Array qualified as A
 import NumHask.Prelude
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -83,7 +84,7 @@ excessFor _ = normalizedExcess 2 12 8 2
 
 reducedBasisRankFor :: Mutant -> Maybe Int
 reducedBasisRankFor ReducedLabels = Just 1
-reducedBasisRankFor _ = modularRank 2 [[1, 0, 0], [0, 0, 1]]
+reducedBasisRankFor _ = modularRank 2 (A.array [2, 3] [1, 0, 0, 0, 0, 1])
 
 checks :: Mutant -> [Check]
 checks mutant =
@@ -92,10 +93,10 @@ checks mutant =
     Check "the binary masked example retains y one and three" (possibleOutputs DirectDigit == [1] && possibleOutputs DifferenceDigit == [1, 3]),
     Check "two masked digits still leave exactly q output lifts" (enumeratedRanks 2 DifferenceDigit == digitRanks 2 1 2 DifferenceDigit && fmap digitGainBits (digitRanks 2 1 2 DifferenceDigit) == Just 1),
     Check "separate auxiliary sites recover a digit only jointly" (recoveryRanks == Just (4, 8, 4, 8, 8, 8) && gainsFor mutant == Just (1, 1, 0)),
-    Check "interpolation collapses modulo q while output basis labels survive" (rationalRank [[1, 0], [1, 2]] == Just 2 && modularRank 2 [[1, 0], [1, 2]] == Just 1 && rationalRank [[1, 0, 0], [0, 0, 1]] == Just 2 && reducedBasisRankFor mutant == Just 2),
+    Check "interpolation collapses modulo q while output basis labels survive" (rationalRank (A.array [2, 2] [1, 0, 1, 2]) == Just 2 && modularRank 2 (A.array [2, 2] [1, 0, 1, 2]) == Just 1 && rationalRank (A.array [2, 3] [1, 0, 0, 0, 0, 1]) == Just 2 && reducedBasisRankFor mutant == Just 2),
     Check "normalized excess pays the copy allowance exactly once" (excessFor mutant == Just 1),
     Check "degree and pressure bounds reproduce the worked solutions" (degreeRatioBound 2 == Just 1 && fmap (< 0.01) (degreeRatioBound 7) == Just True && pressureCrossover 0 == Just 1 && pressureCrossover 4 == Just 3 && pressureSlope 0 0 == Just 0 && pressureSlope 0 2 == Just 3 && isNothing (pressureSlope 0 1) && pressureSlope 4 2.5 == Just 1 && pressureSlope 4 4 == Just 3),
-    Check "invalid moduli sizes output counts and shifts are rejected" (isNothing (digitRanks 4 1 1 DifferenceDigit) && isNothing (digitRanks 2 0 1 DifferenceDigit) && isNothing (normalizedExcess 0 12 8 2) && isNothing (degreeRatioBound (0 / 0)) && isNothing (pressureSlope (-1) 0) && isNothing (modularRank 4 [[1]]))
+    Check "invalid moduli sizes output counts and shifts are rejected" (isNothing (digitRanks 4 1 1 DifferenceDigit) && isNothing (digitRanks 2 0 1 DifferenceDigit) && isNothing (normalizedExcess 0 12 8 2) && isNothing (degreeRatioBound (0 / 0)) && isNothing (pressureSlope (-1) 0) && isNothing (modularRank 4 (A.array [1, 1] [1])))
   ]
 
 main :: IO ()

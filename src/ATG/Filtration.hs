@@ -27,6 +27,7 @@ where
 
 import ATG.Rank (rationalRank)
 import Data.List (groupBy, sortOn)
+import NumHask.Array qualified as A
 import NumHask.Prelude
 import Prelude qualified as P
 
@@ -167,7 +168,10 @@ gridPoints xDegree yDegree = [(fromIntegral x, fromIntegral y) | x <- [0 .. xDeg
 -- | Rank of the evaluation functionals at the supplied points. A full square
 -- grid has rank @(dx+1)(dy+1)@; fewer functionals leave a nonzero kernel.
 gridEvaluationRank :: Int -> Int -> [(Rational, Rational)] -> Maybe Int
-gridEvaluationRank xDegree yDegree points = traverse (uncurry (evaluationRow xDegree yDegree)) points >>= rationalRank
+gridEvaluationRank xDegree yDegree points = do
+  rows <- traverse (uncurry (evaluationRow xDegree yDegree)) points
+  let columns = (xDegree + 1) * (yDegree + 1)
+  rationalRank (A.array [length rows, columns] (concat rows))
 
 -- | Dimension of polynomials bounded by the two separate degrees.
 gridEvaluationCount :: Int -> Int -> Maybe Integer

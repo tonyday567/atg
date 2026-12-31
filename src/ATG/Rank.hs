@@ -17,6 +17,7 @@ import ATG.Tensor (flattenCut)
 import ATG.Verdict (Verdict (..))
 import Data.List (delete, find)
 import GHC.TypeNats (KnownNat)
+import NumHask.Array qualified as A
 import NumHask.Array.Fixed qualified as F
 import NumHask.Array.Fixed.Field (luM)
 import NumHask.Array.Shape qualified as S
@@ -28,6 +29,7 @@ import Prelude qualified as P
 -- >>> :set -XRebindableSyntax
 -- >>> :set -XDataKinds
 -- >>> :set -XTypeApplications
+-- >>> import NumHask.Array qualified as A
 -- >>> import NumHask.Array.Fixed qualified as F
 -- >>> import NumHask.Prelude
 -- >>> import ATG.Verdict
@@ -94,38 +96,43 @@ certifyCutRank axes tensor left right = case flattenCut @m @n axes tensor of
   Nothing -> Inconclusive (RankReport False False False False (S.valueOf @r))
   Just matrix -> certifyRank matrix left right
 
-matrixColumns :: [[a]] -> Maybe Int
-matrixColumns [] = Just 0
-matrixColumns rows@(first : _)
-  | all ((== length first) . length) rows = Just (length first)
-  | otherwise = Nothing
-
-rankWith :: (Eq a) => (a -> Bool) -> (a -> a) -> (a -> a -> a) -> (a -> a -> a) -> [[a]] -> Maybe Int
-rankWith isZero inverse subtractEntry multiplyEntry rows = do
-  columns <- matrixColumns rows
-  pure (go columns 0 rows)
+rankWith :: (a -> Bool) -> (a -> a) -> (a -> a -> a) -> (a -> a -> a) -> A.Array a -> Maybe Int
+rankWith isZero inverse subtractEntry multiplyEntry matrix = do
+  [rows, columns] <- validDimensions
+  pure (go columns 0 [0 .. rows - 1] matrix)
   where
-    go columns column current
-      | column >= columns = 0
-      | otherwise = case find (not . isZero . (!! column)) current of
-          Nothing -> go columns (column + 1) current
+    validDimensions
+      | A.rank matrix == 2 && A.validate matrix = Just [S.getDim 0 (A.shape matrix), S.getDim 1 (A.shape matrix)]
+      | otherwise = Nothing
+    go columns column remaining current
+      | column >= columns || null remaining = 0
+      | otherwise = case find (not . isZero . entryAt column) remaining of
+          Nothing -> go columns (column + 1) remaining current
           Just pivotRow ->
-            let pivot = pivotRow !! column
+            let pivot = current `A.index` [pivotRow, column]
                 inversePivot = inverse pivot
-                eliminate row = zipWith (\x y -> subtractEntry x (multiplyEntry (multiplyEntry (row !! column) inversePivot) y)) row pivotRow
-                remaining = delete pivotRow current
-             in 1 + go columns (column + 1) (fmap eliminate remaining)
+                eliminated = A.tabulate [S.getDim 0 (A.shape current), S.getDim 1 (A.shape current)] eliminate
+                eliminate [row, col]
+                  | row `elem` remaining && row /= pivotRow =
+                      subtractEntry
+                        (current `A.index` [row, col])
+                        (multiplyEntry (multiplyEntry (current `A.index` [row, column]) inversePivot) (current `A.index` [pivotRow, col]))
+                  | otherwise = current `A.index` [row, col]
+                eliminate _ = error "rankWith: non-matrix index"
+             in 1 + go columns (column + 1) (delete pivotRow remaining) eliminated
+      where
+        entryAt col row = current `A.index` [row, col]
 
 -- | Exact rank of a rectangular rational matrix by Gaussian elimination.
--- Empty matrices have rank zero; ragged matrices are rejected.
+-- Empty matrices have rank zero; invalid or non-matrix arrays are rejected.
 --
--- >>> rationalRank [[1,0],[1,2]]
+-- >>> rationalRank (A.array [2,2] [1,0,1,2])
 -- Just 2
--- >>> rationalRank [[1,2],[2,4]]
+-- >>> rationalRank (A.array [2,2] [1,2,2,4])
 -- Just 1
--- >>> rationalRank [[1],[2,3]]
+-- >>> rationalRank (A.array [2,2] [1,2,3])
 -- Nothing
-rationalRank :: [[Rational]] -> Maybe Int
+rationalRank :: A.Array Rational -> Maybe Int
 rationalRank = rankWith (== 0) recip (-) (*)
 
 powerMod :: Integer -> Integer -> Integer -> Integer
@@ -136,21 +143,21 @@ powerMod base power modulus
 
 -- | Exact rank over the prime field with the supplied modulus.
 --
--- >>> modularRank 2 [[1,0],[1,2]]
+-- >>> modularRank 2 (A.array [2,2] [1,0,1,2])
 -- Just 1
--- >>> modularRank 3 [[1,0],[1,2]]
+-- >>> modularRank 3 (A.array [2,2] [1,0,1,2])
 -- Just 2
--- >>> modularRank 4 [[1]]
+-- >>> modularRank 4 (A.array [1,1] [1])
 -- Nothing
-modularRank :: Integer -> [[Integer]] -> Maybe Int
-modularRank modulus rows
+modularRank :: Integer -> A.Array Integer -> Maybe Int
+modularRank modulus matrix
   | not prime = Nothing
   | otherwise = rankWith (== 0) inverse subtractEntry multiplyEntry reduced
   where
     prime = case primeExponents modulus of
       [(factor, 1)] -> factor == modulus
       _ -> False
-    reduced = fmap (fmap (`P.mod` modulus)) rows
+    reduced = fmap (`P.mod` modulus) matrix
     inverse value = powerMod value (modulus - 2) modulus
     subtractEntry x y = (x - y) `P.mod` modulus
     multiplyEntry x y = (x * y) `P.mod` modulus

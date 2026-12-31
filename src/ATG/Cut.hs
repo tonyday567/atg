@@ -38,6 +38,7 @@ import ATG.Tensor (SomeTensor (..), flattenCut)
 import ATG.Verdict (Verdict)
 import Data.List (nub, sort, sortOn)
 import GHC.TypeNats (KnownNat)
+import NumHask.Array qualified as A
 import NumHask.Array.Fixed qualified as F
 import NumHask.Array.Shape qualified as S
 import NumHask.Prelude
@@ -122,13 +123,13 @@ subcuts (Cut atoms) = fmap Cut (choose atoms)
 splitCut :: forall m n s a. (KnownNat m, KnownNat n, S.KnownNats s) => Cut -> F.Array s a -> Maybe (F.Array '[m, n] a)
 splitCut c tensor = flattenCut @m @n (cutAxes c) tensor
 
--- | Split a tensor across a cut into an explicit row-list matrix, without
--- type-level row and column dimensions. Returns 'Nothing' when a cut axis is
--- outside the tensor's site count.
-splitCutRows :: forall s a. (S.KnownNats s) => Cut -> F.Array s a -> Maybe [[a]]
+-- | Split a tensor across a cut into a dynamic matrix, without type-level row
+-- and column dimensions. Returns 'Nothing' when a cut axis is outside the
+-- tensor's site count.
+splitCutRows :: forall s a. (S.KnownNats s) => Cut -> F.Array s a -> Maybe (A.Array a)
 splitCutRows c tensor
   | not validCut = Nothing
-  | otherwise = Just [[entry row column | column <- [0 .. cols - 1]] | row <- [0 .. rows - 1]]
+  | otherwise = Just (A.tabulate [rows, cols] entry)
   where
     dimensions = S.valuesOf @s
     siteCount = length dimensions
@@ -140,14 +141,15 @@ splitCutRows c tensor
     columnDimensions = (dimensions !!) <$> columnAxes
     rows = product rowDimensions
     cols = product columnDimensions
-    entry row column =
+    entry [row, column] =
       let rowIndices = zip rowAxes (S.shapenL rowDimensions row)
           columnIndices = zip columnAxes (S.shapenL columnDimensions column)
           sourceIndices = snd <$> sortOn fst (rowIndices <> columnIndices)
        in F.index tensor (S.UnsafeFins sourceIndices)
+    entry _ = error "splitCutRows: non-matrix index"
 
--- | Split a shape-existential tensor across a cut into row-list form.
-someSplitRows :: Cut -> SomeTensor a -> Maybe [[a]]
+-- | Split a shape-existential tensor across a cut into dynamic-matrix form.
+someSplitRows :: Cut -> SomeTensor a -> Maybe (A.Array a)
 someSplitRows c (SomeTensor tensor) = splitCutRows c tensor
 
 -- | Exact rational matrix rank of a cut flattening. 'Nothing' when a cut axis
