@@ -11,10 +11,11 @@
 -- Validity boundary ⟜ these are absolute values on the scalar field with
 -- ordinary addition: the weaker scalar-domain interface with explicitly
 -- supplied restriction witnesses. They are not Strassen spectral points on
--- tensors, and no arithmetic-to-tensor bridge is claimed or aimed at. The
--- finite certificate reading is local: p-adic values are exact rationals and
--- log norms, heights and budgets are finite witnesses over supplied scalars,
--- not universal laws about the full spectrum.
+-- tensors without a separate tensor norm and restriction theorem; finite
+-- reduction-and-check bridge work lives beside this module in ATG.Reduction
+-- (loom/atg-bridge.md). The finite certificate reading is local: p-adic values
+-- are exact rationals and log norms, heights and budgets are finite witnesses
+-- over supplied scalars, not universal laws about the full spectrum.
 --
 -- Oracle ledger ⟜ A1–A6 and B1 in /home/tony/coffee/loom/atg-oracle-ledger.md.
 -- A1, A2, A4 and A5 are witnessed by doctests/examples in the tree; A3 was a
