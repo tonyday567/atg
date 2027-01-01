@@ -8,8 +8,12 @@
 -- normalised on unit and zero. A classical Strassen point belongs to the
 -- stronger additive subclass, where @ζ(A ⊕ B) = ζ(A) + ζ(B)@ (S2) and
 -- @ζ(⟨r⟩) = r@ (S4). The library's 'Subadditive' witnesses check only the
--- weak inequality; a finite equality instance is not a universal additive-law
--- witness, and no strict additive species is claimed (S2, S10).
+-- weak inequality (S10). 'Additive' is a separate strict-equality witness
+-- constructor for finite direct-sum pairs (S2); the additive subclass is a
+-- finite witness family, not a universal additive-law witness. Unit and zero
+-- normalisation are separate witnesses, 'UnitNormalised' and
+-- 'ZeroNormalised': when 'lawZero' is 'Nothing' the zero law returns
+-- 'Inconclusive' with a @ZeroUnavailable@ reason, never 'Holds' (S2b).
 --
 -- Thus a point with @ζ(T) > ζ(S)@ refutes @S ↝ T@ through 'decide' (S5).
 -- The asymptotic-rank lower-bound argument is literature prose tied to that
@@ -20,7 +24,9 @@
 --
 -- 'matrixRankPoint' supplies exact finite matrix/gauge checks (S6).
 -- 'ATG.Cut.cutMatrixRank' remains a flattening observation, not a packaged
--- spectral point, and has no product/direct-sum identity claim (S3). The
+-- spectral point; its product and direct-sum rank identities are witnessed on
+-- explicit tensors at an aligned cut (S3, narrowed scope), not asserted for
+-- arbitrary cuts. The
 -- archimedean and p-adic constructors are finite certificate checks on the
 -- weaker scalar-domain interface with supplied restriction witnesses (S7,
 -- A6, B1), not tensor spectral points or a cross-domain unification.
@@ -50,6 +56,7 @@ module ATG.Spectral
     Spectral (..),
     LawWitness (..),
     LawCheck (..),
+    LawReason (..),
     checkLaw,
     checkLaws,
     lawsVerdict,
@@ -93,7 +100,7 @@ import Prelude qualified as P
 -- >>> import ATG.Cut (cut)
 -- >>> import NumHask.Free.Carriers (MinPlus (..))
 -- >>> import ATG.Spectral
--- >>> import ATG.Verdict (Verdict (..), isHolds)
+-- >>> import ATG.Verdict (Verdict (..), isHolds, isRefuted)
 
 finite :: Double -> Bool
 finite value = not (P.isNaN value || P.isInfinite value)
@@ -159,8 +166,12 @@ readableEntropyBound tolerance scale probabilities blockCosts
   | otherwise = Just (scale * shannonEntropy (NE.toList probabilities) + sum (NE.zipWith (*) probabilities blockCosts))
 
 -- | Codomain operations used to state the four spectral laws on @q@.
--- 'lawZero' is 'Nothing' for codomains without an absorbing zero (for example
--- finite log-space prices), in which case 'Normalised' checks the unit only.
+-- 'lawZero' is the multiplicative absorbing zero, and is 'Nothing' for
+-- codomains without one (for example finite log-space prices). The three
+-- zeros are distinct objects: the additive identity @0@ of a scalar or
+-- centre/radius enclosure, the multiplicative absorbing zero ('lawZero', what
+-- 'ZeroNormalised' checks), and the bottom of an unbounded join (@-inf@ for
+-- log-space prices, which 'Price' genuinely lacks so 'lawZero' is 'Nothing').
 data LawOps q = LawOps
   { lawTensor :: q -> q -> q,
     lawSum :: q -> q -> q,
@@ -202,43 +213,78 @@ data Spectral v q = Spectral
 -- the pair is @(A, B)@ with the caller's premise that @A@ restricts to @B@
 -- (for example built by extracting a submatrix or scaling by a non-expanding
 -- factor).
+--
+-- 'Additive' (a @LawWitness@ data constructor, not numhask's 'Additive' class)
+-- checks the strict direct-sum equality @ζ(A ⊕ B) = ζ(A) + ζ(B)@ with
+-- 'lawEq' (S2); 'Subadditive' checks only the weak inequality @<=@ (S10).
+--
+-- 'UnitNormalised' checks the unit equation @ζ(unit) = one@ only.
+-- 'ZeroNormalised' checks the zero equation @ζ(zero) = lawZero@ with 'lawEq';
+-- when 'lawZero' is 'Nothing' it returns 'Inconclusive' with a
+-- 'ZeroUnavailable' reason and never 'Holds' (S2b).
 data LawWitness v q
   = Multiplicative (v, v)
+  | Additive (v, v)
   | Subadditive (v, v)
   | RestrictionMonotone (v, v)
-  | Normalised
+  | UnitNormalised
+  | ZeroNormalised
+  deriving (Eq, Show)
+
+-- | Why a law check could not be decided. 'ZeroUnavailable' means the
+-- codomain has no absorbing zero ('lawZero = Nothing'), so 'ZeroNormalised'
+-- cannot test the zero equation and returns 'Inconclusive'.
+data LawReason = ZeroUnavailable
   deriving (Eq, Show)
 
 -- | Observed (left-hand side) and target/bound (right-hand side) values from
--- checking a law. Multiplicative and normalised laws test equality with
--- 'lawEq' (S1); subadditive and monotone laws test @observed <= expected@
--- with 'lawLeq' (for restriction, @ζ(B) <= ζ(A)@). In particular,
--- 'Subadditive' never tests the classical direct-sum equality (S2, S10).
+-- checking a law, plus an optional 'LawReason' when the law could not be
+-- decided. 'Multiplicative', 'Additive', 'UnitNormalised' and
+-- 'ZeroNormalised' test equality with 'lawEq' (S1, S2); 'Subadditive' and
+-- monotone laws test @observed <= expected@ with 'lawLeq' (for restriction,
+-- @ζ(B) <= ζ(A)@). In particular, 'Subadditive' never tests the classical
+-- direct-sum equality (S2, S10). 'lawReason' is 'Just ZeroUnavailable' only on
+-- an 'Inconclusive' 'ZeroNormalised' check.
 data LawCheck q = LawCheck
   { lawObserved :: [q],
-    lawExpected :: [q]
+    lawExpected :: [q],
+    lawReason :: Maybe LawReason
   }
   deriving (Eq, Show)
 
 -- | Check one law on a spectral point, returning 'Holds' or 'Refuted' with
--- the observed and expected numbers.
+-- the observed and expected numbers, or 'Inconclusive' when the law cannot be
+-- stated on the codomain (for example 'ZeroNormalised' with
+-- @lawZero = Nothing@).
+--
+-- >>> let noZero = LawOps {lawTensor = (*), lawSum = (+), lawUnit = 1, lawZero = Nothing, lawLeq = (<=), lawEq = (==)} :: LawOps Rational
+-- >>> let point = Spectral {spectralName = "no-zero", spectralValue = id, spectralTensor = (*), spectralSum = (+), spectralUnit = 1, spectralZero = 0, spectralOps = noZero, spectralLaws = []}
+-- >>> fmap (const ()) (checkLaw point UnitNormalised)
+-- Holds ()
+-- >>> checkLaw point ZeroNormalised
+-- Inconclusive (LawCheck {lawObserved = [0 :% 1], lawExpected = [], lawReason = Just ZeroUnavailable})
 checkLaw :: Spectral v q -> LawWitness v q -> Verdict (LawCheck q)
 checkLaw s w = case w of
   Multiplicative (a, b) ->
     let obs = [f (spectralTensor s a b)]
         expVals = [lawTensor ops (f a) (f b)]
-     in verdictEq ops (LawCheck obs expVals)
+     in verdictEq ops (LawCheck obs expVals Nothing)
+  Additive (a, b) ->
+    let obs = [f (spectralSum s a b)]
+        expVals = [lawSum ops (f a) (f b)]
+     in verdictEq ops (LawCheck obs expVals Nothing)
   Subadditive (a, b) ->
     let obs = [f (spectralSum s a b)]
         expVals = [lawSum ops (f a) (f b)]
-     in verdictLeq ops (LawCheck obs expVals)
+     in verdictLeq ops (LawCheck obs expVals Nothing)
   RestrictionMonotone (a, b) ->
     let obs = [f b]
         expVals = [f a]
-     in verdictLeq ops (LawCheck obs expVals)
-  Normalised -> case lawZero ops of
-    Nothing -> verdictEq ops (LawCheck [f unitVal] [lawUnit ops])
-    Just z -> verdictEq ops (LawCheck [f unitVal, f zeroVal] [lawUnit ops, z])
+     in verdictLeq ops (LawCheck obs expVals Nothing)
+  UnitNormalised -> verdictEq ops (LawCheck [f unitVal] [lawUnit ops] Nothing)
+  ZeroNormalised -> case lawZero ops of
+    Nothing -> Inconclusive (LawCheck [f zeroVal] [] (Just ZeroUnavailable))
+    Just z -> verdictEq ops (LawCheck [f zeroVal] [z] Nothing)
   where
     f = spectralValue s
     ops = spectralOps s
@@ -334,12 +380,13 @@ matrixRankValue m = maybe zero fromIntegral (rationalRank m)
 
 -- | Matrix rank as an exact rational valuation on rectangular matrices, with
 -- finite matrix/gauge witnesses (oracle ledger S6). Its tensor identity is
--- witnessed on named Kronecker products (S1); direct sums have a named
--- equality instance (S2), while the stored 'Subadditive' witness checks only
--- the weak inequality (S10). Submatrix restriction and the designated
--- one-by-one unit/zero matrices supply the remaining finite checks. These
--- instances do not prove a universal classical additive law or declare a
--- strict additive spectral species.
+-- witnessed on named Kronecker products (S1); direct sums have two strict
+-- @Additive@ equality witnesses on distinct block sizes and values (S2), plus
+-- a retained 'Subadditive' witness for the weak interface (S10). Submatrix
+-- restriction and the one-by-one unit/zero matrices supply the remaining
+-- finite checks ('UnitNormalised', 'ZeroNormalised'). The additive subclass is
+-- a finite witness family on these pairs, not a universal classical additive
+-- law.
 --
 -- Exact named witnesses for the tensor and direct-sum identities:
 --
@@ -349,6 +396,18 @@ matrixRankValue m = maybe zero fromIntegral (rationalRank m)
 -- True
 -- >>> spectralValue matrixRankPoint (matrixDirectSum a b) == spectralValue matrixRankPoint a + spectralValue matrixRankPoint b
 -- True
+-- >>> let c = A.array [2,2] [1,0,0,2] :: RationalMatrix
+-- >>> let d = A.array [3,3] [1,0,0,0,1,0,0,0,1] :: RationalMatrix
+-- >>> fmap (const ()) (checkLaw matrixRankPoint (Additive (c, d)))
+-- Holds ()
+-- >>> spectralValue matrixRankPoint (matrixDirectSum c d)
+-- 5 :% 1
+-- >>> fmap (const ()) (checkLaw matrixRankPoint (Additive (c, A.array [1,2] [2,1])))
+-- Holds ()
+-- >>> fmap (const ()) (checkLaw archimedeanAbsolutePoint (Additive (1, -1)))
+-- Refuted ()
+-- >>> fmap (isRefuted . (\p -> checkLaw p (Additive (1, 1)))) (pAdicAbsolutePoint 3)
+-- Just True
 --
 -- The unequal ranks make non-lawful mutants fail rather than merely passing a
 -- zero-rank or vacuous case. Doubling breaks multiplicativity; squaring rank
@@ -387,9 +446,12 @@ matrixRankPoint =
       spectralLaws =
         [ Multiplicative (A.array [2, 2] [1, 2, 2, 4], A.array [2, 2] [1, 0, 0, 3]),
           Multiplicative (fullTwo, invertibleThree),
+          Additive (fullTwo, invertibleThree),
+          Additive (fullTwo, A.array [1, 2] [2, 1]),
           Subadditive (fullTwo, A.array [1, 2] [2, 1]),
           RestrictionMonotone (restrictedSource, matrixSubmatrix [0, 2] [0, 1] restrictedSource),
-          Normalised
+          UnitNormalised,
+          ZeroNormalised
         ]
     }
   where
@@ -448,7 +510,7 @@ absoluteSpectral name value scale =
              ]
           <> [ RestrictionMonotone (a, scale * a) | a <- [1 / 2, -3, 7 / 3]
              ]
-          <> [Normalised]
+          <> [UnitNormalised, ZeroNormalised]
     }
   where
     pairs = [(2 / 3, -(3 / 5)), (9 / 4, 8 / 27), (-(5 / 2), 5 / 2)]

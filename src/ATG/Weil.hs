@@ -12,31 +12,35 @@
 -- and Oort's historical note: @#E(F_q) = q + 1 - a@,
 -- @P(T) = 1 - a T + q T^2@, @Z(E,T) = P(T) / ((1 - T)(1 - q T))@,
 -- @N_m = q^m + 1 - (alpha^m + beta^m)@, Hasse's @|a| <= 2 sqrt(q)@ hence
--- @a^2 <= 4q@ and @|alpha| = |beta| = sqrt(q)@. The gate's integer recurrence,
--- not floating roots, is the executable extension-count oracle; this module
--- enumerates over @F_p@ only and does not implement the @N_m@ recurrence
--- (oracle ledger W4 gap). PARI/GP @ellap@ or LMFDB traces can supplement it,
--- but no external oracle dependency lives in the tree (W8).
+-- @a^2 <= 4q@ and @|alpha| = |beta| = sqrt(q)@. The integer recurrence, not
+-- floating roots, is the executable extension-count oracle: 'extensionCount'
+-- and 'extensionCounts' compute @N_m@ in exact integers and the @atg-axioma@
+-- oracle-gaps section cross-checks @N_1@ and @N_2@ against exact enumeration
+-- over @F_q@ and a brute-force point count over @F_{q^2}@. PARI/GP @ellap@ or
+-- LMFDB traces can supplement it, but no external oracle dependency lives in
+-- the tree (W8).
 --
 -- Validity boundary ⟜ exact purity is genus one. In higher genus purity is a
 -- modulus condition on all roots of the zeta numerator, which needs certified
 -- root isolation that is not here; 'certifyGenusOne' and 'certifyPurity' check
 -- the genus-one numerator shape, functional equation and Hasse bound. A
 -- non-prime modulus is 'Inconclusive' because the finite-field premise is not
--- established, and a degree other than two is not a genus-one certificate.
--- W7 notice ⟜ 'certifyGenusOne' returns 'Refuted' (not 'Inconclusive') for a
--- degree-1 or degree-3+ numerator because the @[1, _, p]@ shape check fails;
--- that out-of-scope input currently reads as a counterexample, named here
--- without changing code.
+-- established, and a numerator whose degree is not two is 'Inconclusive'
+-- because it is outside the genus-one shape (W7); a degree-two numerator with
+-- wrong leading/constant coefficients or a wrong trace is 'Refuted'.
+-- 'isSupersingularTrace' / 'isSupersingularCurve' answer the @p >= 5@
+-- equivalence @a_p = 0@ iff supersingular, and return 'Nothing' outside prime
+-- @p >= 5@ where other criteria apply (N5).
 --
 -- Oracle ledger ⟜ W1–W8 and N5 in /home/tony/coffee/loom/atg-oracle-ledger.md.
 -- W1, W2 and W5 are witnessed by exact integer enumeration, numerator and
--- Hasse doctests plus the Frobenius example; W6 exact arithmetic is
--- deliberate; W7 is the genus-one boundary and notice above; W3 (the full
--- rational zeta function) and W4 (@N_m@ recurrence) are gate statements
--- without declarations or witnesses here; N5 (supersingular iff @a_p = 0@
--- over @F_p@, @p >= 5@) likewise has no predicate or witness in this tree;
--- W8 is deliberate.
+-- Hasse doctests plus the Frobenius example; W3 is 'zetaDenominator' /
+-- 'zetaSeries' / 'zetaFunctional' with exact rational witnesses; W4 is
+-- 'extensionCount' / 'extensionCounts' with the independent @F_{q^2}@ count
+-- in @atg-axioma@; W6 exact arithmetic is deliberate; W7 is the genus-one
+-- boundary (out-of-shape numerators are 'Inconclusive'); W8 is deliberate;
+-- N5 is 'isSupersingularTrace' / 'isSupersingularCurve' plus the cross-module
+-- slope witness in @atg-axioma@.
 module ATG.Weil
   ( Curve (..),
     countPoints,
@@ -48,10 +52,18 @@ module ATG.Weil
     certifyGenusOne,
     certifyPurity,
     zetaNumerator,
+    zetaDenominator,
+    zetaSeries,
+    zetaFunctional,
+    extensionCount,
+    extensionCounts,
+    isSupersingularTrace,
+    isSupersingularCurve,
   )
 where
 
 import ATG.Adelic (primeExponents)
+import ATG.Laurent (inverseSeries)
 import ATG.Verdict (Verdict (..))
 import Data.List (sortOn)
 import NumHask.Prelude
@@ -157,16 +169,15 @@ data PurityCertificate = PurityCertificate
 
 -- | Certify a candidate genus-one zeta numerator @[1, -a, p]@ at modulus @p@.
 -- A non-prime modulus yields 'Inconclusive' (the finite-field premise was not
--- established). For a prime modulus, wrong constant or leading coefficients,
--- a failed functional equation or a failed Hasse inequality all yield
--- 'Refuted' with the rejected polynomial, and a valid numerator yields
--- 'Holds' with it. The @Refuted@ case is genuinely reachable, for example for
--- @1 - 5T + 5T^2@ at @p = 5@ where the trace exceeds the Hasse bound. Only
--- degree-two numerators are genus-one certificates; higher-degree input is
--- outside this exactness boundary. W7 notice (oracle ledger W7): a degree-1 or
--- degree-3+ numerator returns 'Refuted', not 'Inconclusive', because the
--- @[1, _, p]@ shape check fails, so out-of-scope input reads as a
--- counterexample; the branch is named here without changing code.
+-- established). A numerator whose degree is not two is 'Inconclusive' because
+-- it is outside the genus-one shape (oracle ledger W7): degree one, degree
+-- three and higher, and the empty polynomial are out-of-scope shapes, not
+-- counterexamples. For a prime modulus and a degree-two numerator, wrong
+-- constant or leading coefficients, a failed functional equation or a failed
+-- Hasse inequality yield 'Refuted' with the rejected polynomial, and a valid
+-- numerator yields 'Holds' with it. The @Refuted@ case is genuinely reachable,
+-- for example for @1 - 5T + 5T^2@ at @p = 5@ where the trace exceeds the Hasse
+-- bound.
 --
 -- >>> fmap (const ()) (certifyGenusOne 5 [1, -2, 5])
 -- Holds ()
@@ -175,15 +186,21 @@ data PurityCertificate = PurityCertificate
 -- >>> fmap (const ()) (certifyGenusOne 4 [1, -2, 4])
 -- Inconclusive ()
 -- >>> fmap (const ()) (certifyGenusOne 5 [1, 0, 0, 1])
--- Refuted ()
+-- Inconclusive ()
+-- >>> fmap (const ()) (certifyGenusOne 5 [1, -2])
+-- Inconclusive ()
 certifyGenusOne :: Integer -> [Integer] -> Verdict [Integer]
 certifyGenusOne p poly
   | not prime = Inconclusive poly
+  | not degreeTwo = Inconclusive poly
   | validShape poly && functionalEquation p poly && hasse = Holds poly
   | otherwise = Refuted poly
   where
     prime = case primeExponents p of
       [(factor, 1)] -> factor == p
+      _ -> False
+    degreeTwo = case poly of
+      [_, _, _] -> True
       _ -> False
     validShape candidate = case candidate of
       [c0, _, c2] -> c0 == one && c2 == p
@@ -229,10 +246,133 @@ certifyPurity c@(Curve p _ _) =
     a = traceOfFrobenius c
 
 -- | The zeta numerator of a curve as degree-coefficient pairs (oracle ledger
--- W2). The full rational function @Z(E,T) = P(T) / ((1 - T)(1 - q T))@
--- (oracle ledger W3) is a gate statement, not a declaration or witness here.
+-- W2).
 --
 -- >>> zetaNumerator (Curve 5 1 0)
 -- [(0,1),(1,-2),(2,5)]
 zetaNumerator :: Curve -> [(Int, Integer)]
 zetaNumerator c = sortOn fst (P.zip [0 ..] (characteristicPolynomial c))
+
+-- | Denominator @(1 - T)(1 - q T)@ of the zeta function as ascending integer
+-- coefficients @[1, -(q + 1), q]@ (oracle ledger W3).
+--
+-- >>> zetaDenominator (Curve 5 1 0)
+-- [1,-6,5]
+-- >>> zetaDenominator (Curve 7 0 1)
+-- [1,-8,7]
+zetaDenominator :: Curve -> [Integer]
+zetaDenominator (Curve q _ _) = [one, negate (q + one), q]
+
+-- | The zeta series @Z(E,T) = P(T) / ((1 - T)(1 - q T))@ truncated to @n@
+-- coefficients, in exact rational arithmetic (oracle ledger W3). The
+-- reciprocal series of the denominator comes from
+-- 'ATG.Laurent.inverseSeries' and the numerator multiplies by convolution.
+-- @n <= 0@ gives @[]@.
+--
+-- >>> zetaSeries (Curve 5 1 0) 4
+-- [1 :% 1,4 :% 1,24 :% 1,124 :% 1]
+-- >>> zetaSeries (Curve 5 1 0) 0
+-- []
+zetaSeries :: Curve -> Int -> [Rational]
+zetaSeries c n
+  | n <= 0 = []
+  | otherwise = [sum [numeratorCoefficients P.!! i * denominatorInverse P.!! (k - i) | i <- [0 .. P.min k (P.length numeratorCoefficients P.- 1)]] | k <- [0 .. n P.- 1]]
+  where
+    numeratorCoefficients = fmap fromIntegral (characteristicPolynomial c)
+    denominatorInverse = inverseSeries (fmap fromIntegral (zetaDenominator c)) n
+
+-- | The exact functional equation for a genus-one zeta numerator:
+-- @q T^2 P(1/(q T)) = P(T)@ in rational coefficients, where
+-- @P(T) = @ 'characteristicPolynomial' (oracle ledger W3). The left-hand side
+-- has coefficient @a_{d-k} q^{k-1}@ at @T^k@ for degree @d@ numerator
+-- coefficients @a_j@; the check is exact 'Rational' equality, no roots.
+--
+-- >>> zetaFunctional (Curve 5 1 0)
+-- True
+-- >>> zetaFunctional (Curve 5 0 1)
+-- True
+zetaFunctional :: Curve -> Bool
+zetaFunctional c@(Curve q _ _) = transformed == map fromIntegral poly
+  where
+    poly = characteristicPolynomial c
+    d = P.length poly P.- 1
+    transformed = [coefficientAt k | k <- [0 .. d]]
+    coefficientAt k
+      | k == 0 = (fromIntegral (poly P.!! d) :: Rational) / fromIntegral q
+      | otherwise = fromIntegral (poly P.!! (d - k)) * (fromIntegral q :: Rational) ^ (k - 1)
+
+-- | Trace powers @s_m = alpha^m + beta^m@ in exact integers: @s_0 = 2@,
+-- @s_1 = a_p@, and @s_{m+2} = a_p s_{m+1} - q s_m@ (oracle ledger W4). Lazy
+-- integer list; no floating roots.
+tracePowers :: Curve -> [Integer]
+tracePowers c@(Curve q _ _) = 2 : a : P.zipWith (\next prev -> a * next - q * prev) (P.drop 1 powers) powers
+  where
+    a = traceOfFrobenius c
+    powers = tracePowers c
+
+-- | Extension point count @N_m = q^m + 1 - (alpha^m + beta^m)@ for @m >= 1@,
+-- by the exact integer recurrence on @s_m@ (oracle ledger W4). @N_1@ equals
+-- 'countPoints'; @m < 1@ is 'Nothing'.
+--
+-- >>> extensionCount (Curve 5 1 0) 1
+-- Just 4
+-- >>> extensionCount (Curve 5 1 0) 2
+-- Just 32
+-- >>> extensionCount (Curve 5 1 0) 0
+-- Nothing
+extensionCount :: Curve -> Integer -> Maybe Integer
+extensionCount c m
+  | m < 1 = Nothing
+  | otherwise = Just (q P.^ m + one - powerSum m)
+  where
+    q = curvePrime c
+    powerSum index = tracePowers c P.!! fromIntegral index
+
+-- | The first @n@ extension point counts @N_1 .. N_n@ in exact integers
+-- (oracle ledger W4). @n <= 0@ gives @[]@.
+--
+-- >>> extensionCounts (Curve 5 1 0) 4
+-- [4,32,148,640]
+-- >>> extensionCounts (Curve 5 1 0) 0
+-- []
+extensionCounts :: Curve -> Int -> [Integer]
+extensionCounts c n
+  | n <= 0 = []
+  | otherwise = [q P.^ m + one - tracePowers c P.!! m | m <- [1 .. fromIntegral n]]
+  where
+    q = curvePrime c
+
+-- | For prime @p >= 5@, whether the trace @a_p@ gives a supersingular curve:
+-- equivalent to @a_p = 0@ over @F_p@ (oracle ledger N5). 'Nothing' when @p < 5@
+-- or @p@ is not prime, because the equivalence is stated for @p >= 5@ and other
+-- criteria apply at small primes. This predicate is about the trace only; it
+-- is not a certificate for other curve shapes.
+--
+-- >>> isSupersingularTrace 5 0
+-- Just True
+-- >>> isSupersingularTrace 5 2
+-- Just False
+-- >>> isSupersingularTrace 3 0
+-- Nothing
+-- >>> isSupersingularTrace 4 0
+-- Nothing
+isSupersingularTrace :: Integer -> Integer -> Maybe Bool
+isSupersingularTrace p a
+  | p < 5 || not prime = Nothing
+  | otherwise = Just (a == zero)
+  where
+    prime = case primeExponents p of
+      [(factor, 1)] -> factor == p
+      _ -> False
+
+-- | The @p >= 5@ supersingular predicate for a curve, via 'traceOfFrobenius'
+-- and 'isSupersingularTrace' (oracle ledger N5).
+--
+-- >>> isSupersingularCurve (Curve 5 0 1)
+-- Just True
+-- >>> isSupersingularCurve (Curve 5 1 0)
+-- Just False
+-- >>> isSupersingularCurve (Curve 3 1 0)
+-- Nothing
+isSupersingularCurve :: Curve -> Maybe Bool
+isSupersingularCurve c@(Curve p _ _) = isSupersingularTrace p (traceOfFrobenius c)

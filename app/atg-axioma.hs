@@ -10,6 +10,7 @@ import Circuit.Channel (Step (..))
 import Circuit.Shared (Pick (..), Schedule (..), sharedBy)
 import Circuit.Syntax qualified as CS
 import Circuit.Tensor (Bias (..))
+import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe, isNothing)
 import Data.These (These (..))
@@ -22,6 +23,7 @@ import NumHask.Space.Convex (ConvexHull, convexHull, support)
 import NumHask.Space.Point (Point (..))
 import Numeric.Natural (Natural)
 import System.Exit (exitFailure)
+import Prelude qualified as P
 
 data Check = Check String Bool
 
@@ -226,7 +228,8 @@ doubleAbsPoint =
         [ Multiplicative (0.5, -0.25),
           Subadditive (-0.5, 0.25),
           RestrictionMonotone (4, 2),
-          Normalised
+          UnitNormalised,
+          ZeroNormalised
         ]
     }
 
@@ -252,7 +255,7 @@ logMinPlusPoint =
         [ Multiplicative (2, 3),
           Multiplicative (4, 5),
           Subadditive (2, 3),
-          Normalised
+          UnitNormalised
         ]
     }
 
@@ -372,14 +375,187 @@ projectSiteZero = F.array @'[2, 2] [1, 0, 0, 0] :& F.ident @[2, 2] :& F.ident @[
 projectCertStep :: CertStep () () (F.Array '[2, 2, 2] Rational) (F.Array '[2, 2, 2] Rational)
 projectCertStep = mkCertStep (\() x -> ((), Price 0, restrict projectSiteZero x))
 
+-- ---------------------------------------------------------------------------
+-- oracle-gaps section (curlew, TASK deep post 116) — labelled witnesses for
+-- S2/S2b/S3/S4/W3/W4/N2/N5/N6/W7. Distinct names keep this block easy to
+-- merge alongside other atg-axioma row groups; all arithmetic is exact
+-- Integer/Rational with no external processes.
+
+oracleGapsFullTwo, oracleGapsThree, oracleGapsNonSquare :: RationalMatrix
+oracleGapsFullTwo = A.array [2, 2] [1, 0, 0, 2]
+oracleGapsThree = A.array [3, 3] [1, 0, 0, 0, 1, 0, 0, 0, 1]
+oracleGapsNonSquare = A.array [1, 2] [2, 1]
+
+oracleGapsDiagonal :: Int -> RationalMatrix
+oracleGapsDiagonal r = A.array [r, r] [if row == col then one else zero | row <- [0 .. r - 1], col <- [0 .. r - 1]]
+
+oracleGapsExpand :: [(Rational, Int)] -> [Rational]
+oracleGapsExpand = concatMap (\(value, multiplicity) -> P.replicate multiplicity value)
+
+oracleGapsRootVals :: Integer -> [Integer] -> [Rational]
+oracleGapsRootVals p coefficients = maybe [] oracleGapsExpand (rootValuations p coefficients)
+
+oracleGapsProductSlopes :: Integer -> [Integer] -> [Integer] -> Bool
+oracleGapsProductSlopes p f g = sort (oracleGapsRootVals p (multiplyPolynomials f g)) == sort (oracleGapsRootVals p f <> oracleGapsRootVals p g)
+
+oracleGapsConvolve :: [Rational] -> [Rational] -> Int -> [Rational]
+oracleGapsConvolve xs ys n = [sum [xs P.!! i * ys P.!! (k - i) | i <- [0 .. P.min k (P.length xs P.- 1)], k - i <= P.length ys P.- 1] | k <- [0 .. n P.- 1]]
+
+oracleGapsSeriesIdentity :: Curve -> Bool
+oracleGapsSeriesIdentity c = zetaSeries c 8 == oracleGapsConvolve numeratorCoefficients denomInverse 8
+  where
+    numeratorCoefficients = fmap fromIntegral (characteristicPolynomial c) :: [Rational]
+    denomInverse = inverseSeries (fmap fromIntegral (zetaDenominator c)) 8
+
+oracleGapsProductSeries :: Curve -> [Rational]
+oracleGapsProductSeries c = oracleGapsConvolve (zetaSeries c 8) (fmap fromIntegral (zetaDenominator c)) 8
+
+oracleGapsWrongDenominator :: Curve -> [Rational]
+oracleGapsWrongDenominator c = oracleGapsConvolve (fmap fromIntegral (characteristicPolynomial c)) (inverseSeries [1, negate (fromIntegral q), 1] 8) 8
+  where
+    q = curvePrime c
+
+oracleGapsNonResidue :: Integer -> Integer
+oracleGapsNonResidue q = case [d | d <- [1 .. q - 1], P.all (\u -> (u * u) `P.mod` q /= d) [0 .. q - 1]] of
+  d : _ -> d
+  [] -> zero
+
+-- Brute-force affine point count over F_{q^2} (plus the point at infinity)
+oracleGapsFq2Count :: Integer -> Integer -> Integer -> Integer
+oracleGapsFq2Count q a b = one + fromIntegral (P.length [() | x <- elems, y <- elems, mulP y y == rhs x])
+  where
+    d0 = oracleGapsNonResidue q
+    elems = [(u0, u1) | u0 <- [0 .. q - 1], u1 <- [0 .. q - 1]]
+    addP (u0, u1) (v0, v1) = ((u0 + v0) `P.mod` q, (u1 + v1) `P.mod` q)
+    mulP (u0, u1) (v0, v1) = ((u0 * v0 + u1 * v1 * d0) `P.mod` q, (u0 * v1 + u1 * v0) `P.mod` q)
+    emb x = (x `P.mod` q, zero)
+    cube x = mulP (mulP x x) x
+    rhs x = addP (addP (cube x) (mulP (emb a) x)) (emb b)
+
+oracleGapsExtensionCurves :: [Curve]
+oracleGapsExtensionCurves = [Curve 5 1 0, Curve 5 0 1, Curve 7 0 1, Curve 7 1 0]
+
+oracleGapsExtensionCheck :: Bool
+oracleGapsExtensionCheck = P.all ok oracleGapsExtensionCurves
+  where
+    ok c@(Curve q a b) =
+      extensionCount c 1 == Just (countPoints c)
+        && extensionCount c 2 == Just (oracleGapsFq2Count q a b)
+        && extensionCounts c 2 == [countPoints c, oracleGapsFq2Count q a b]
+
+oracleGapsAdditiveStrict :: Bool
+oracleGapsAdditiveStrict =
+  lawsHold matrixRankPoint
+    && isHolds (checkLaw matrixRankPoint (Additive (oracleGapsFullTwo, oracleGapsThree)))
+    && isHolds (checkLaw matrixRankPoint (Additive (oracleGapsFullTwo, oracleGapsNonSquare)))
+    && isRefuted (checkLaw archimedeanAbsolutePoint (Additive (1, -1)))
+    && maybe False (isRefuted . (\p -> checkLaw p (Additive (1, 1)))) (pAdicAbsolutePoint 3)
+    && maybe False (isHolds . (\p -> checkLaw p (Subadditive (1, 1)))) (pAdicAbsolutePoint 3)
+
+oracleGapsZeroSplit :: Bool
+oracleGapsZeroSplit =
+  lawsHold matrixRankPoint
+    && lawsHold doubleAbsPoint
+    && lawsHold logMinPlusPoint
+    && isHolds (checkLaw doubleAbsPoint UnitNormalised)
+    && isHolds (checkLaw doubleAbsPoint ZeroNormalised)
+    && isHolds (checkLaw logMinPlusPoint UnitNormalised)
+    && case checkLaw logMinPlusPoint ZeroNormalised of
+      Inconclusive c -> lawReason c == Just ZeroUnavailable
+      _ -> False
+
+oracleGapsRankIdentities :: Bool
+oracleGapsRankIdentities =
+  and
+    [ spectralValue matrixRankPoint (oracleGapsDiagonal r) == fromIntegral r
+    | r <- [1, 2, 3 :: Int]
+    ]
+    && cutMatrixRank (cut [0]) (sharedLabel @'[1] :: F.Array '[1] Rational) == Just 1
+    && cutMatrixRank (cut [0]) (sharedLabel @'[2, 2, 2] :: F.Array '[2, 2, 2] Rational) == Just 2
+    && cutMatrixRank (cut [0]) (sharedLabel @'[3, 3, 3] :: F.Array '[3, 3, 3] Rational) == Just 3
+    && cutMatrixRank (cut [0]) (tensorProduct oracleGapsTensorA oracleGapsTensorB) == Just (2 * 2)
+    && cutMatrixRank (cut [0]) (directSum (sharedLabel @'[2, 2, 2] :: F.Array '[2, 2, 2] Rational) (sharedLabel @'[3, 3, 3] :: F.Array '[3, 3, 3] Rational)) == Just (2 + 3)
+  where
+    oracleGapsTensorA = F.array @'[2, 2, 2] [2, 0, 0, 0, 0, 3, 0, 0] :: F.Array '[2, 2, 2] Rational
+    oracleGapsTensorB = sharedLabel @'[2, 2, 2] :: F.Array '[2, 2, 2] Rational
+
+oracleGapsWeilZeta :: Bool
+oracleGapsWeilZeta =
+  zetaDenominator (Curve 5 1 0) == [1, -6, 5]
+    && zetaDenominator (Curve 7 0 1) == [1, -8, 7]
+    && zetaSeries (Curve 5 1 0) 4 == [1, 4, 24, 124]
+    && zetaSeries (Curve 5 1 0) 0 == []
+    && oracleGapsSeriesIdentity (Curve 5 1 0)
+    && oracleGapsSeriesIdentity (Curve 5 0 1)
+    && oracleGapsProductSeries (Curve 5 1 0) == [1, -2, 5, 0, 0, 0, 0, 0]
+    && zetaFunctional (Curve 5 1 0)
+    && zetaFunctional (Curve 5 0 1)
+    && zetaFunctional (Curve 7 0 1)
+    && oracleGapsWrongDenominator (Curve 5 1 0) P./= zetaSeries (Curve 5 1 0) 8
+    && oracleGapsWrongDenominator (Curve 5 0 1) P./= zetaSeries (Curve 5 0 1) 8
+
+oracleGapsRootValuations :: Bool
+oracleGapsRootValuations =
+  rootValuations 5 [1, -6, 5] == Just [(0, 1), (1, 1)]
+    && rootValuations 5 [1, -10, 25] == Just [(1, 2)]
+    && rootValuations 5 [1, 0, 5] == Just [(1 / 2, 2)]
+    && rootValuations 4 [1, -2, 4] == Nothing
+    && rootValuations 5 [0, 0] == Nothing
+    && rootValuations 5 [5] == Just []
+    && multiplyPolynomials [1, -6, 5] [1, -2] == [1, -8, 17, -10]
+    && multiplyPolynomials [1, 0, 5] [1, 0, 5] == [1, 0, 10, 0, 25]
+
+oracleGapsProductSlopeOracle :: Bool
+oracleGapsProductSlopeOracle =
+  oracleGapsProductSlopes 5 [1, -6, 5] [1, -2]
+    && oracleGapsProductSlopes 5 [1, 0, 5] [1, 0, 5]
+    && oracleGapsProductSlopes 5 [1, -10, 25] [1, -6, 5]
+    && oracleGapsRootVals 5 (multiplyPolynomials [1, 0, 5] [1, 0, 5]) == [1 / 2, 1 / 2, 1 / 2, 1 / 2]
+
+oracleGapsSupersingular :: Bool
+oracleGapsSupersingular =
+  isSupersingularCurve (Curve 5 0 1) == Just True
+    && isSupersingularCurve (Curve 7 1 0) == Just True
+    && isSupersingularCurve (Curve 5 1 0) == Just False
+    && isSupersingularCurve (Curve 7 0 1) == Just False
+    && isSupersingularCurve (Curve 3 1 0) == Nothing
+    && isSupersingularCurve (Curve 4 1 0) == Nothing
+    && isSupersingularTrace 3 0 == Nothing
+    && rootValuations 5 [1, -traceOfFrobenius (Curve 5 0 1), 5] == Just [(1 / 2, 2)]
+    && rootValuations 7 [1, -traceOfFrobenius (Curve 7 1 0), 7] == Just [(1 / 2, 2)]
+    && rootValuations 5 [1, -traceOfFrobenius (Curve 5 1 0), 5] == Just [(0, 1), (1, 1)]
+
+oracleGapsWeilBoundary :: Bool
+oracleGapsWeilBoundary =
+  isInconclusive (certifyGenusOne 5 [1, -2])
+    && isInconclusive (certifyGenusOne 5 [1, 0, 0, 1])
+    && isInconclusive (certifyGenusOne 4 [1, -2, 4])
+    && isRefuted (certifyGenusOne 5 [1, -5, 5])
+    && isRefuted (certifyGenusOne 5 [2, -2, 5])
+    && isHolds (certifyGenusOne 5 [1, -2, 5])
+    && isInconclusive (certifyGenusOne 4 [1, 0, 0, 1])
+
+oracleGapChecks :: [Check]
+oracleGapChecks =
+  [ Check "oracle-gaps: Additive strict equality witnesses on matrixRankPoint and Refuted on scalar absolute points" oracleGapsAdditiveStrict,
+    Check "oracle-gaps: UnitNormalised and ZeroNormalised split; logMinPlus ZeroNormalised is Inconclusive ZeroUnavailable" oracleGapsZeroSplit,
+    Check "oracle-gaps: rank product and sum identities on aligned cuts; diagonal unit rank r = 1,2,3" oracleGapsRankIdentities,
+    Check "oracle-gaps: Weil zeta denominator, series identity, functional equation and wrong-denominator mutant" oracleGapsWeilZeta,
+    Check "oracle-gaps: Newton root valuations with multiplicity, sign convention and polynomial-product oracle" oracleGapsRootValuations,
+    Check "oracle-gaps: N6 product slope-multiset oracle on separated and repeated factors" oracleGapsProductSlopeOracle,
+    Check "oracle-gaps: N5 supersingular predicate p >= 5 with cross-module slope and trace witnesses" oracleGapsSupersingular,
+    Check "oracle-gaps: W7 degree != 2 Inconclusive vs wrong-trace degree 2 Refuted" oracleGapsWeilBoundary,
+    Check "oracle-gaps: W4 extension counts recurrence cross-checked against brute-force F_{q^2} count" oracleGapsExtensionCheck
+  ]
+
 checks :: [Check]
 checks =
   [ Check "independent local restriction agrees with fused NumHask.Array evaluation" (restrict maps tensor == expectedRestriction && fusedRestriction == expectedRestriction),
     Check "identity local maps preserve the tensor" (restrict (F.ident :& F.ident :& NoMaps) tensor == tensor),
     Check "placed restriction retains sites and restricts the tensor" (case restrictPlaced maps placedExample of Placed sites a -> sites == placedSites placedExample && a == expectedRestriction),
     Check "direct sum creates separate local blocks" (directSum (F.ident @[2, 2]) (F.array @[1, 1] [7] :: F.Array '[1, 1] Int) == F.array [1, 0, 0, 0, 1, 0, 0, 0, 7]),
-    Check "shared labels multiply dimensions and tensor powers group copies locally" (let binary = sharedLabel @[2, 2, 2] :: F.Array '[2, 2, 2] Int; ternary = sharedLabel @[3, 3, 3] :: F.Array '[3, 3, 3] Int in tensorProduct binary ternary == sharedLabel @[6, 6, 6] && tensorPower @2 binary == sharedLabel @[4, 4, 4] && tensorPower @0 binary == F.array @[1, 1, 1] [1]),
-    Check "diagonal flattening has exact rank two and valid Frobenius norms" (let diagonalTensor = sharedLabel @[2, 2, 2] :: F.Array '[2, 2, 2] Integer; left = F.ident @[2, 2]; right = F.array @[2, 4] [1, 0, 0, 0, 0, 0, 0, 1] in isHolds (certifyCutRank [0] diagonalTensor left right) && flattenCut @3 @4 [0] diagonalTensor == Nothing && flattenCut @2 @4 [0, 0] diagonalTensor == Nothing && frobeniusSquared diagonalTensor == 2 && frobeniusNorm (F.array @'[2] [3, 4] :: F.Array '[2] Double) == 5),
+    Check "shared labels multiply dimensions and tensor powers group copies locally" (let binary = sharedLabel @'[2, 2, 2] :: F.Array '[2, 2, 2] Int; ternary = sharedLabel @'[3, 3, 3] :: F.Array '[3, 3, 3] Int in tensorProduct binary ternary == sharedLabel @'[6, 6, 6] && tensorPower @2 binary == sharedLabel @'[4, 4, 4] && tensorPower @0 binary == F.array @[1, 1, 1] [1]),
+    Check "diagonal flattening has exact rank two and valid Frobenius norms" (let diagonalTensor = sharedLabel @'[2, 2, 2] :: F.Array '[2, 2, 2] Integer; left = F.ident @[2, 2]; right = F.array @[2, 4] [1, 0, 0, 0, 0, 0, 0, 1] in isHolds (certifyCutRank [0] diagonalTensor left right) && flattenCut @3 @4 [0] diagonalTensor == Nothing && flattenCut @2 @4 [0, 0] diagonalTensor == Nothing && frobeniusSquared diagonalTensor == 2 && frobeniusNorm (F.array @'[2] [3, 4] :: F.Array '[2] Double) == 5),
     Check "restricted supply terms reconstruct their demand exactly" (isHolds (certifyCompression pairCompression) && reconstruct pairCompression == F.array [3, 0, 0, 5]),
     Check "compression certification detects a changed demand" (isRefuted (certifyCompression (pairCompression {compressionDemand = F.array [3, 0, 0, 6]}))),
     Check "compression bound prices certified direct-sum overhead at the right arity" (compressionBound (Point 0 0 :| [Point 2 0]) pairCompression == Just 2 && compressionBound (Point 0 0 :| []) pairCompression == Nothing && compressionBound (Point 0 0 :| [Point 2 0]) (pairCompression {compressionDemand = F.array [3, 0, 0, 6]}) == Nothing),
@@ -492,7 +668,8 @@ checks =
 
 main :: IO ()
 main = do
-  results <- traverse (\(Check name ok) -> putStrLn ((if ok then "PASS " else "FAIL ") <> name) >> pure ok) checks
+  -- oracle-gaps rows append here so other atg-axioma row groups merge cleanly
+  results <- traverse (\(Check name ok) -> putStrLn ((if ok then "PASS " else "FAIL ") <> name) >> pure ok) (checks <> oracleGapChecks)
   if and results
     then putStrLn "atg witnesses passed"
     else putStrLn "atg witnesses failed" >> exitFailure
