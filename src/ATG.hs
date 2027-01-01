@@ -1,56 +1,76 @@
 -- | Arithmetic tensor geometry as finite local certificate checking.
 --
--- The blocker is reducing a claim to finite observations: "ATG.Cut" selects
--- finite matrices, ranks are integers, "ATG.Price" records rational bits,
--- and local factors are integer polynomials. 'ATG.Verdict.Verdict' separates
--- certificates, counterexamples and residuals; "ATG.CertStep" carries the
--- exact ledger through circuit steps.
+-- The library has one idea: reduce a claim to finite observations that a
+-- program can check. The surface follows four moves.
 --
--- A weak spectral valuation is multiplicative on tensor product (oracle
--- ledger S1), subadditive on direct sum (S10), monotone under restriction,
--- and normalised on unit and zero. This is not the classical additive
--- Strassen law (S2). The asymptotic-rank obstruction argument remains prose
--- tied to 'ATG.Spectral.decide'; no asymptotic-rank object exists (S5, S9).
--- 'ATG.Spectral.LawWitness' checks are finite tests, not universal proofs
--- (B2), and 'ATG.Spectral.priceSup' is a supplied finite maximum rather than
--- full-spectrum duality (S8, B3).
+-- [Price] A spectral point obeys weak laws on tensor product, direct sum,
+-- restriction and units ("ATG.Spectral"). "ATG.Price" records the
+-- logarithmic shadow of a multiplicative price in exact base-two bits, and
+-- 'ATG.Reduction.LogBasis' keeps the extended bottom out of the finite chart.
+-- 'ATG.Admissibility' checks the finite dyadic admissibility test.
 --
--- Matrix rank supplies exact finite matrix/gauge checks (S6). Flattening rank
--- is not packaged as a spectral point and has no product/sum law claim (S3).
--- Scalar absolute values use the weaker scalar-domain interface with supplied
--- restriction witnesses (S7, A6, B1); no cross-domain spectral unification is
--- claimed. 'Price' distinguishes value from log units (B4), and 'CertStep'
--- distinguishes invariance, observation and restriction monotonicity (B5).
+-- [Factor and contract] "ATG.Cut" selects a finite flattening or lattice
+-- observation, 'ATG.Rank' certifies exact rank, "ATG.Tensor" supplies
+-- restrictions and shared labels, "ATG.Compression" reconstructs exact
+-- restricted sums, and "ATG.PolyA"/"ATG.Laurent" carry exact polynomials.
+--
+-- [Reduce and lift] 'ATG.Verdict.Verdict' separates certificates,
+-- counterexamples and residuals; "ATG.Reduction" carries one-sided
+-- @liftHolds@/@liftRefuted@ edges and check kinds; "ATG.CertStep" carries the
+-- exact price ledger through circuit steps. "ATG.Budget" checks a fixed
+-- certified-estimate instance; it is not an all-k theorem.
+--
+-- [Enclose and budget] Tolerance is a radius, never a law equality:
+-- @Ball Rational@ enclosures travel through "ATG.Reduction"
+-- (@checkExceeds@, @checkAtLeast@, @checkMember@, @checkContains@), and a
+-- boundary is stated once in its canonical module and linked from callers.
+--
+-- Boundaries are deliberate. Finite 'LawWitness' checks are tests, not
+-- universal proofs, and 'ATG.Spectral.priceSup' is a supplied finite maximum,
+-- not full-spectrum duality. Flattening rank is an observation, not a packaged
+-- spectral point. Matrix rank and scalar absolute values use their own exact
+-- finite checks; no cross-domain spectral unification is claimed. Analytic
+-- objects (harmonic forms, spectral determinants, infinite Hilbert spaces) are
+-- prose boundaries, not fake types. Oracle IDs and paper citations are kept in
+-- @loom/atg-oracle-ledger.md@.
 module ATG
   ( module ATG.Abc,
+    module ATG.Adelic,
+    module ATG.Admissibility,
+    module ATG.Budget,
+    module ATG.CertStep,
+    module ATG.Compression,
     module ATG.ExponentialRing,
     module ATG.Filtration,
-    module ATG.PolyA,
-    module ATG.Tensor,
-    module ATG.TwoError,
-    module ATG.Transfer,
-    module ATG.Value,
-    module ATG.Rank,
-    module ATG.Price,
-    module ATG.Reduction,
-    module ATG.Position,
-    module ATG.Pressure,
-    module ATG.Compression,
-    module ATG.CertStep,
-    module ATG.Measurement,
-    module ATG.Modular,
-    module ATG.Planar,
     module ATG.Functional,
     module ATG.Inspection,
-    module ATG.Support,
-    module ATG.Adelic,
-    module ATG.Restriction,
-    module ATG.Spectral,
-    module ATG.SliceRank,
-    module ATG.Verdict,
     module ATG.Laurent,
-    module ATG.Weil,
+    module ATG.Measurement,
+    module ATG.Modular,
     module ATG.NewtonHodge,
+    module ATG.Planar,
+    module ATG.PolyA,
+    module ATG.Position,
+    module ATG.Pressure,
+    module ATG.Price,
+    module ATG.Rank,
+    module ATG.Reduction,
+    module ATG.Restriction,
+    module ATG.SliceRank,
+    module ATG.Spectral,
+    module ATG.Support,
+    module ATG.Tensor,
+    module ATG.Transfer,
+    module ATG.TwoError,
+    module ATG.Value,
+    module ATG.Verdict,
+    module ATG.Weil,
+    Cut (..),
+    cut,
+    cutAtoms,
+    cutRank,
+    cutExcess,
+    subcuts,
     cutAxes,
     cutLeq,
     sumCut,
@@ -66,9 +86,11 @@ where
 
 import ATG.Abc
 import ATG.Adelic
+import ATG.Admissibility
+import ATG.Budget
 import ATG.CertStep
 import ATG.Compression
-import ATG.Cut (Factors (..), certify, cutAxes, cutLeq, cutMatrixRank, meetCut, someSplitRows, splitCut, splitCutRows, sumCut)
+import ATG.Cut (Cut (..), Factors (..), certify, cut, cutAtoms, cutAxes, cutExcess, cutLeq, cutMatrixRank, cutRank, meetCut, someSplitRows, splitCut, splitCutRows, subcuts, sumCut)
 import ATG.ExponentialRing
 import ATG.Filtration
 import ATG.Functional
@@ -80,10 +102,9 @@ import ATG.NewtonHodge
 import ATG.Planar
 import ATG.PolyA
 import ATG.Position
-import ATG.Pressure
+import ATG.Pressure hiding (Cut (..), cut, cutAtoms, cutExcess, cutRank, subcuts)
 import ATG.Price
 import ATG.Rank
-import ATG.Reduction (ReductionReason (CheckInconclusive, PremiseUnavailable, Unlifted))
 import ATG.Reduction hiding (ReductionReason (OutsideFiniteBasis, UndefinedCoordinate))
 import ATG.Restriction
 import ATG.SliceRank
