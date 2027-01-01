@@ -35,7 +35,7 @@ module ATG.Reduction
     Reduction (..),
     ReductionReason (..),
     LiftedVerdict (..),
-    liftVerdict,
+    LiftableCheckKind (liftVerdict),
     runReduction,
     BallPair (..),
     BallMembership (..),
@@ -45,6 +45,14 @@ module ATG.Reduction
     checkMember,
     checkContains,
     checkReciprocal,
+    LogBasis (..),
+    logBasisZero,
+    logBasisFinite,
+    logBasisIsZero,
+    LogBasisCarrier (..),
+    fromLogBasis,
+    LogBasisCrossing (..),
+    crossLogBasis,
   )
 where
 
@@ -166,12 +174,20 @@ data Reduction (k :: CheckKind) c b payload = Reduction
     liftRefuted :: payload -> Maybe c
   }
 
--- | Why a reduced verdict did not lift back to the source.
+-- | Why a reduced verdict did not lift back to the source. This vocabulary is
+-- shared with the 'ATG.Spectral.LawWitness' split: 'Unlifted' means the
+-- reduction declared no source edge, 'OutsideFiniteBasis' means a boundary
+-- element (for example a log-basis bottom) is deliberately outside the finite
+-- chart, 'UndefinedCoordinate' means the domain has no distinguished zero
+-- coordinate at all, 'PremiseUnavailable' means an input premise was not
+-- supplied, and 'CheckInconclusive' means the reduced check itself did not
+-- decide.
 data ReductionReason
   = Unlifted
-  | ZeroUnavailable
+  | OutsideFiniteBasis
+  | UndefinedCoordinate
+  | PremiseUnavailable
   | CheckInconclusive
-  | PremiseUnavailable String
   deriving (Eq, Show)
 
 -- | A verdict after lifting through a 'Reduction'.
@@ -181,18 +197,29 @@ data LiftedVerdict c payload
   | LiftedInconclusive payload ReductionReason
   deriving (Eq, Show)
 
--- | Lift a target verdict through the reduction's declared soundness edges.
--- An unlifted 'Holds' or 'Refuted' degrades to 'Inconclusive' carrying
--- 'Unlifted'; a reduced check that was itself 'Inconclusive' stays
--- 'Inconclusive' with 'CheckInconclusive'.
---
--- >>> let toy = Reduction "parity" even (\_ -> ExactCheck (Holds "ok")) (const (Just (2 :: Int))) (const Nothing)
--- >>> liftVerdict toy (Holds "ok")
--- LiftedHolds 2 "ok"
--- >>> liftVerdict toy (Refuted "no")
--- LiftedInconclusive "no" Unlifted
-liftVerdict :: Reduction k c b payload -> Verdict payload -> LiftedVerdict c payload
-liftVerdict reduction verdict = case verdict of
+-- | Kinds whose reduced check carries a 'Verdict' that can be lifted. 'Inexact'
+-- has no instance: a 'Probe' cannot reach a source verdict at all.
+class LiftableCheckKind (k :: CheckKind) where
+  -- | Lift a target verdict through the reduction's declared soundness edges.
+  -- An unlifted 'Holds' or 'Refuted' degrades to 'Inconclusive' carrying
+  -- 'Unlifted'; a reduced check that was itself 'Inconclusive' stays
+  -- 'Inconclusive' with 'CheckInconclusive'.
+  --
+  -- >>> let toy = Reduction "parity" even (\_ -> ExactCheck (Holds "ok")) (const (Just (2 :: Int))) (const Nothing)
+  -- >>> liftVerdict toy (Holds "ok")
+  -- LiftedHolds 2 "ok"
+  -- >>> liftVerdict toy (Refuted "no")
+  -- LiftedInconclusive "no" Unlifted
+  liftVerdict :: Reduction k c b payload -> Verdict payload -> LiftedVerdict c payload
+
+instance LiftableCheckKind 'Exact where
+  liftVerdict = liftVerdictAny
+
+instance LiftableCheckKind 'Bounded where
+  liftVerdict = liftVerdictAny
+
+liftVerdictAny :: Reduction k c b payload -> Verdict payload -> LiftedVerdict c payload
+liftVerdictAny reduction verdict = case verdict of
   Holds payload -> case liftHolds reduction payload of
     Just claim -> LiftedHolds claim payload
     Nothing -> LiftedInconclusive payload Unlifted
@@ -301,8 +328,8 @@ checkMember point interval
     payload = BallMembership point interval
 
 -- | Reciprocal-of-enclosure payload. When the band contains zero the
--- reciprocal is unavailable, so the verdict is 'Inconclusive' with
--- 'ZeroUnavailable' rather than a weaker 'Holds'.
+-- reciprocal premise is unavailable, so the verdict is 'Inconclusive' with
+-- 'PremiseUnavailable' rather than a weaker 'Holds'.
 data BallReciprocal = BallReciprocal
   { reciprocalInput :: Ball Rational,
     reciprocalOutput :: Maybe (Ball Rational),
@@ -311,17 +338,89 @@ data BallReciprocal = BallReciprocal
   deriving (Eq, Show)
 
 -- | Reciprocate a rigorous enclosure. 'recipBall' returns 'Nothing' when zero
--- lies in the band; that partial-zero premise is 'Inconclusive' with
--- 'ZeroUnavailable', never a 'Holds' about a weakened statement.
+-- lies in the band; that unavailable premise is 'Inconclusive' with
+-- 'PremiseUnavailable', never a 'Holds' about a weakened statement.
 --
 -- >>> fmap reciprocalReason (checkReciprocal (fromEndpoints 1 2))
 -- Holds Nothing
 -- >>> fmap reciprocalReason (checkReciprocal (fromEndpoints (-1) 1))
--- Inconclusive (Just ZeroUnavailable)
+-- Inconclusive (Just PremiseUnavailable)
 checkReciprocal :: Ball Rational -> Verdict BallReciprocal
 checkReciprocal interval = case recipBall interval of
   Just output -> Holds (BallReciprocal interval (Just output) Nothing)
-  Nothing -> Inconclusive (BallReciprocal interval Nothing (Just ZeroUnavailable))
+  Nothing -> Inconclusive (BallReciprocal interval Nothing (Just PremiseUnavailable))
+
+-- | Extended log-basis values: a finite log coordinate or the exact bottom
+-- coordinate of zero. Zero-normalisation is total and exact in this basis.
+data LogBasis q = BottomLog | FiniteLog q
+  deriving (Eq, Show)
+
+-- | The exact coordinate of zero in the extended log basis.
+logBasisZero :: LogBasis q
+logBasisZero = BottomLog
+
+-- | Embed a finite log coordinate.
+logBasisFinite :: q -> LogBasis q
+logBasisFinite = FiniteLog
+
+-- | Total zero-normalisation in the extended basis: true only at bottom.
+--
+-- >>> logBasisIsZero logBasisZero
+-- True
+-- >>> logBasisIsZero (logBasisFinite (0 :: Rational))
+-- False
+logBasisIsZero :: LogBasis q -> Bool
+logBasisIsZero BottomLog = True
+logBasisIsZero (FiniteLog _) = False
+
+-- | Carriers whose finite log coordinates cross back to finite values. A
+-- 'Double' crossing rejects NaN and infinities as well as bottom so an
+-- inexact basis cannot quietly manufacture a numeric verdict.
+class LogBasisCarrier q where
+  finiteLogCoordinate :: q -> Maybe q
+
+instance LogBasisCarrier Rational where
+  finiteLogCoordinate = Just
+
+instance LogBasisCarrier Double where
+  finiteLogCoordinate value
+    | P.isNaN value || P.isInfinite value = Nothing
+    | otherwise = Just value
+
+-- | Cross from the extended log basis back to finite values; 'Nothing' at
+-- bottom (and for invalid floating coordinates).
+--
+-- >>> fromLogBasis (logBasisFinite (3 :: Rational))
+-- Just (3 :% 1)
+-- >>> fromLogBasis (logBasisZero :: LogBasis Rational)
+-- Nothing
+-- >>> fromLogBasis (logBasisFinite (0 / 0 :: Double))
+-- Nothing
+fromLogBasis :: (LogBasisCarrier q) => LogBasis q -> Maybe q
+fromLogBasis BottomLog = Nothing
+fromLogBasis (FiniteLog value) = finiteLogCoordinate value
+
+-- | Payload for a log-basis crossing check, carrying the input, output and,
+-- when unmapped, the reason.
+data LogBasisCrossing q = LogBasisCrossing
+  { logBasisInput :: LogBasis q,
+    logBasisOutput :: Maybe q,
+    logBasisReason :: Maybe ReductionReason
+  }
+  deriving (Eq, Show)
+
+-- | Cross an extended log-basis value to finite values as a verdict. A bottom
+-- (or invalid floating) crossing is 'Inconclusive' with 'OutsideFiniteBasis',
+-- distinct from an arithmetic 'Refuted' and from 'UndefinedCoordinate'.
+--
+-- >>> fmap logBasisReason (crossLogBasis (logBasisFinite (3 :: Rational)))
+-- Holds Nothing
+-- >>> fmap logBasisReason (crossLogBasis (logBasisZero :: LogBasis Rational))
+-- Inconclusive (Just OutsideFiniteBasis)
+crossLogBasis :: (LogBasisCarrier q) => LogBasis q -> Verdict (LogBasisCrossing q)
+crossLogBasis basis = case fromLogBasis basis of
+  Just value -> Holds (LogBasisCrossing basis (Just value) Nothing)
+  Nothing -> Inconclusive (LogBasisCrossing basis Nothing (Just OutsideFiniteBasis))
 
 -- | Enclosure containment: does the outer tolerance band contain the inner
 -- enclosure? This uses inclusive 'containsBall' and keeps both intervals in the

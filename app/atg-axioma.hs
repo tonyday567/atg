@@ -612,10 +612,10 @@ valuationReduce claim =
       Nothing -> 0
       Just low -> length [value | value <- values, value == low]
     reason
-      | not primeOk = Just (PremiseUnavailable "non-prime modulus")
-      | null xs = Just (PremiseUnavailable "empty summand list")
-      | 0 `elem` xs = Just (PremiseUnavailable "zero summand")
-      | total == 0 = Just (PremiseUnavailable "zero sum")
+      | not primeOk = Just PremiseUnavailable
+      | null xs = Just PremiseUnavailable
+      | 0 `elem` xs = Just PremiseUnavailable
+      | total == 0 = Just PremiseUnavailable
       | otherwise = Nothing
 
 valuationCheck :: ValuationReport -> CheckResult 'Exact ValuationReport
@@ -627,13 +627,13 @@ valuationCheck report
         ValuationEqualsMinimum _ _ -> equalityVerdict
         ValuationAtLeastValue _ _ lower -> lowerVerdict lower
   where
-    unavailable = Inconclusive (report {valuationReason = Just (PremiseUnavailable "valuation unavailable")})
+    unavailable = Inconclusive (report {valuationReason = Just PremiseUnavailable})
     boundVerdict = case (valuationSumValuation report, valuationMinimumValuation report) of
       (Just sumValue, Just minimumValue) -> if sumValue >= minimumValue then Holds report else Refuted report
       _ -> unavailable
     equalityVerdict = case (valuationSumValuation report, valuationMinimumValuation report, valuationMinimumCount report) of
       (Just sumValue, Just minimumValue, 1) -> if sumValue == minimumValue then Holds report else Refuted report
-      (Just _, Just _, _) -> Inconclusive (report {valuationReason = Just (PremiseUnavailable "non-unique minimum")})
+      (Just _, Just _, _) -> Inconclusive (report {valuationReason = Just PremiseUnavailable})
       _ -> unavailable
     lowerVerdict lower = case valuationSumValuation report of
       Just sumValue -> if sumValue >= lower then Holds report else Refuted report
@@ -679,9 +679,9 @@ cutRankCheck target = ExactCheck outcome
     required = cutRankClaimLower claim
     report rank reason = CutRankReport claim rank reason
     outcome = case cutRankTargetMatrix target of
-      Nothing -> Inconclusive (report Nothing (Just (PremiseUnavailable "unobserved cut")))
+      Nothing -> Inconclusive (report Nothing (Just PremiseUnavailable))
       Just matrix -> case rationalRank matrix of
-        Nothing -> Inconclusive (report Nothing (Just (PremiseUnavailable "rank unavailable")))
+        Nothing -> Inconclusive (report Nothing (Just PremiseUnavailable))
         Just rank ->
           if rank >= required
             then Holds (report (Just rank) Nothing)
@@ -726,9 +726,10 @@ reductionZeroDifference = [0]
 reductionCollidingProbe :: Probe PolynomialSample
 reductionCollidingProbe = polynomialProbe 5 reductionPolynomialDifference reductionZeroDifference [0]
 
-reductionExhaustiveResult, reductionTruncatedResult :: CheckResult 'Exact [PolynomialSample]
+reductionExhaustiveResult, reductionTruncatedResult, reductionDuplicateResult :: CheckResult 'Exact [PolynomialSample]
 reductionExhaustiveResult = exhaustiveCheck [0 .. 4] (\x -> polynomialProbe 5 reductionPolynomialDifference reductionZeroDifference [x])
 reductionTruncatedResult = exhaustiveCheck [0 .. 3] (\x -> polynomialProbe 5 reductionPolynomialDifference reductionZeroDifference [x])
+reductionDuplicateResult = exhaustiveCheck [0, 1, 2, 3, 3] (\x -> polynomialProbe 5 reductionPolynomialDifference reductionZeroDifference [x])
 
 data BallExceedsClaim = BallExceedsClaim
   { exceedsLeft :: Ball Rational,
@@ -752,8 +753,9 @@ reductionBudgetRightBall = fromEndpoints (9 / 10) (11 / 10)
 reductionThresholdBall = exactBall (11 / 10)
 reductionCombinedBall = reductionBudgetBall + reductionBudgetRightBall
 
-reductionWidenedBall :: Maybe (Ball Rational)
+reductionWidenedBall, reductionWidenedFlip :: Maybe (Ball Rational)
 reductionWidenedBall = fmap (\r -> widenBall r reductionBudgetBall) (maybePositive (1 / 10 :: Rational))
+reductionWidenedFlip = fmap (\r -> widenBall r reductionCombinedBall) (maybePositive (1 :: Rational))
 
 reductionNegativeBudgetRejected :: Bool
 reductionNegativeBudgetRejected = case maybePositive (-(1 / 10) :: Rational) of
@@ -898,7 +900,7 @@ checks =
              ) of
           (ExactCheck (Holds _), ExactCheck (Inconclusive report)) ->
             valuationMinimumCount report == 2
-              && valuationReason report == Just (PremiseUnavailable "non-unique minimum")
+              && valuationReason report == Just PremiseUnavailable
           _ -> False
       ),
     Check
@@ -908,8 +910,8 @@ checks =
                runReduction valuationSumReduction (ValuationAtLeastMinimum 2 [1 / 2, 0])
              ) of
           (ExactCheck (Refuted _), ExactCheck (Inconclusive noPrime), ExactCheck (Inconclusive zeroSummand)) ->
-            valuationReason noPrime == Just (PremiseUnavailable "non-prime modulus")
-              && valuationReason zeroSummand == Just (PremiseUnavailable "zero summand")
+            valuationReason noPrime == Just PremiseUnavailable
+              && valuationReason zeroSummand == Just PremiseUnavailable
           _ -> False
       ),
     Check
@@ -929,7 +931,7 @@ checks =
               ExactCheck held@(Holds report) ->
                 liftRefuted cutRankReduction report == Nothing
                   && liftVerdict cutRankReduction held == LiftedHolds claim report
-                  && isHolds (checkLaw matrixRankPoint Normalised)
+                  && isHolds (checkLaw matrixRankPoint (Multiplicative (A.array [2, 2] [1, 2, 2, 4], A.array [2, 2] [1, 0, 0, 3])))
               _ -> False
       ),
     Check
@@ -942,18 +944,21 @@ checks =
                   && liftRefuted cutRankReduction report == Nothing
                   && liftVerdict cutRankReduction (Refuted report) == LiftedInconclusive report Unlifted
                   && cutRankReportRank badReport == Nothing
-                  && cutRankReportReason badReport == Just (PremiseUnavailable "unobserved cut")
+                  && cutRankReportReason badReport == Just PremiseUnavailable
                   && (case liftVerdict cutRankReduction (Inconclusive badReport) of LiftedInconclusive _ CheckInconclusive -> True; _ -> False)
               _ -> False
       ),
     Check
-      "Reduction Probe colliding sample stays Probe while exhaustive F_5 cover Refutes and truncated cover is mutant Holds"
+      "Reduction Probe colliding sample stays Probe while exhaustive F_5 cover Refutes and truncated or duplicate covers are mutant Holds"
       ( reductionCollidingProbe == probeHolds (PolynomialSample 5 [0] True)
           && case reductionExhaustiveResult of
             ExactCheck (Refuted payloads) -> payloads == [PolynomialSample 5 [4] False]
             _ -> False
           && case reductionTruncatedResult of
             ExactCheck (Holds payloads) -> length payloads == 4 && all sampleAgrees payloads
+            _ -> False
+          && case reductionDuplicateResult of
+            ExactCheck (Holds payloads) -> length payloads == 5 && all sampleAgrees payloads
             _ -> False
       ),
     Check
@@ -985,15 +990,30 @@ checks =
               && case reductionWidenedBall of
                 Just widened -> lowerBall widened == 4 / 5 && upperBall widened == 6 / 5
                 Nothing -> False
+              && case reductionWidenedFlip of
+                Just widened ->
+                  case runReduction ballExceedsReduction (BallExceedsClaim widened reductionThresholdBall) of
+                    BoundedCheck (Inconclusive _) -> True
+                    _ -> False
+                Nothing -> False
       ),
     Check
-      "Reduction tolerance checks use Ball radii memberBall/containsBall not lawEq and zero reciprocal is Inconclusive ZeroUnavailable"
+      "Reduction tolerance checks use Ball radii memberBall/containsBall not lawEq and zero reciprocal is Inconclusive PremiseUnavailable"
       ( case checkMember (1 / 2) (fromEndpoints 0 1) of Holds _ -> True; _ -> False
           && case checkMember (3 / 2) (fromEndpoints 0 1) of Refuted _ -> True; _ -> False
           && case checkContains (fromEndpoints 0 3) (fromEndpoints 1 2) of Holds _ -> True; _ -> False
           && case checkContains (fromEndpoints 0 2) (fromEndpoints 1 3) of Refuted _ -> True; _ -> False
           && fmap reciprocalReason (checkReciprocal (fromEndpoints 1 2)) == Holds Nothing
-          && fmap reciprocalReason (checkReciprocal (fromEndpoints (-1) 1)) == Inconclusive (Just ZeroUnavailable)
+          && fmap reciprocalReason (checkReciprocal (fromEndpoints (-1) 1)) == Inconclusive (Just PremiseUnavailable)
+      ),
+    Check
+      "Reduction extended log basis zero normalisation is total and crossing bottom is Inconclusive OutsideFiniteBasis"
+      ( logBasisIsZero logBasisZero
+          && fromLogBasis (logBasisZero :: LogBasis Rational) == Nothing
+          && fromLogBasis (logBasisFinite (3 :: Rational)) == Just 3
+          && fromLogBasis (logBasisFinite (0 / 0 :: Double)) == Nothing
+          && fmap logBasisReason (crossLogBasis (logBasisZero :: LogBasis Rational)) == Inconclusive (Just OutsideFiniteBasis)
+          && fmap logBasisReason (crossLogBasis (logBasisFinite (3 :: Rational))) == Holds Nothing
       )
   ]
 
