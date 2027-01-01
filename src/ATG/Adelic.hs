@@ -8,20 +8,11 @@
 -- @|x|_p = p^(-v_p(x))@, and the product formula
 -- @prod_{p <= infinity} |x|_p = 1@ on @Q^×@.
 --
--- Validity boundary ⟜ these are absolute values on the scalar field with
--- ordinary addition: the weaker scalar-domain interface with explicitly
--- supplied restriction witnesses. They are not Strassen spectral points on
--- tensors without a separate tensor norm and restriction theorem; finite
--- reduction-and-check bridge work lives beside this module in ATG.Reduction
--- (loom/atg-bridge.md). The finite certificate reading is local: p-adic values
--- are exact rationals and log norms, heights and budgets are finite witnesses
--- over supplied scalars, not universal laws about the full spectrum.
+-- Validity boundary ⟜ scalar absolute values with explicitly supplied restriction
+-- witnesses, not tensor spectral points; see "ATG" for the canonical finite-check
+-- boundary.
 --
--- Oracle ledger ⟜ A1–A6 and B1 in /home/tony/coffee/loom/atg-oracle-ledger.md.
--- A1, A2, A4 and A5 are witnessed by doctests/examples in the tree; A3 was a
--- check-title-only gap at ledger time, and the 'pAdicAbsolute' doctest below
--- supplies a concrete scalar ultrametric witness; A6/B1 is the deliberate
--- scalar-domain boundary stated here.
+-- Oracle ledger ⟜ A1–A6, B1 and the dump-derived P entries.
 module ATG.Adelic
   ( Place (..),
     ScalarLocal (..),
@@ -49,18 +40,23 @@ module ATG.Adelic
     smithComparison,
     WeightedGap (..),
     weightedGapSum,
+    GapBudgetOutcome (..),
     gapBudgetHolds,
     simultaneousGapWeight,
     placewiseChoicePenalty,
     PlacewiseChoice (..),
+    PlacewiseBound (..),
+    PlacewiseChoiceOutcome (..),
     placewiseChoiceBound,
   )
 where
 
+import ATG.Verdict (Verdict (..))
 import Data.List (nub, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import NumHask.Prelude
+import NumHask.Space.Ball (Ball, exactBall, fromEndpoints, lowerBall, recipBall, upperBall)
 import Prelude qualified as P
 
 data Place = Infinity | Finite Integer
@@ -165,7 +161,9 @@ scaleScalarLocals lambda = fmap (\local -> local {scalarLogNorm = lambda * scala
 -- >>> :set -XRebindableSyntax
 -- >>> import NumHask.Prelude
 -- >>> import ATG.Adelic
+-- >>> import ATG.Verdict
 -- >>> import Data.List.NonEmpty (NonEmpty (..))
+-- >>> import NumHask.Space.Ball
 
 finite :: Double -> Bool
 finite value = not (P.isNaN value || P.isInfinite value)
@@ -335,37 +333,41 @@ tensorLocals values
 tensorLocalHeight :: NonEmpty TensorLocal -> Double
 tensorLocalHeight = sum . fmap tensorLogNorm
 
--- | Sum the placewise minima of two nonzero integer scalars, in bits. Missing
--- finite places carry their implicit unit norm.
+-- | Sum the placewise minima of two nonzero integer scalars, in bits.
+-- Missing finite places carry their implicit unit norm.
 --
--- >>> fmap (\total -> abs (total + logBase 2 30) < 1e-12) (placewiseMinimumSum 1 30)
+-- >>> fmap (\b -> lowerBall b < (-49 / 10) && upperBall b > (-491 / 100)) (placewiseMinimumSum 1 30)
 -- Just True
-placewiseMinimumSum :: Integer -> Integer -> Maybe Double
+placewiseMinimumSum :: Integer -> Integer -> Maybe (Ball Rational)
 placewiseMinimumSum left right = placewiseMinimumNorms (left :| [right])
 
--- | Sum placewise minima of a nonempty finite list of nonzero integer scalars.
+-- | Sum placewise minima of a nonempty finite list of nonzero integer scalars,
+-- as a rigorous base-two logarithmic 'Ball Rational' enclosure.
 --
--- >>> fmap (\total -> abs (total + logBase 2 72) < 1e-12) (placewiseMinimumNorms (1 :| [8,9]))
+-- >>> fmap (\b -> lowerBall b < (-61 / 10) && upperBall b > (-62 / 10)) (placewiseMinimumNorms (1 :| [8, 9]))
 -- Just True
-placewiseMinimumNorms :: NonEmpty Integer -> Maybe Double
-placewiseMinimumNorms values = case traverse scalarLocals values of
-  Just localValues
-    | finite result -> Just result
-    | otherwise -> Nothing
-    where
-      result = sum (fmap minimumAt places) / log 2
-      places = nub (concatMap (fmap scalarPlace . toList) (toList localValues))
-      minimumAt place = minimum (fmap (localAt place) localValues)
-      localAt place = maybe 0 scalarLogNorm . find ((== place) . scalarPlace)
-  _ -> Nothing
+placewiseMinimumNorms :: NonEmpty Integer -> Maybe (Ball Rational)
+placewiseMinimumNorms values
+  | 0 `elem` valueList = Nothing
+  | otherwise = productMaybe >>= log2RationalBall
+  where
+    valueList = toList values
+    absValues = fmap abs valueList
+    infinityMinimum = minimum (fmap fromInteger absValues)
+    primes = nub (sort (concatMap (fmap fst . primeExponents) absValues))
+    finiteMinimum p = fmap minimum (P.mapM (\value -> pAdicAbsolute p (fromInteger value)) absValues)
+    productMaybe = do
+      minima <- P.traverse finiteMinimum primes
+      pure (infinityMinimum * product minima)
 
--- | The local advantage of the scalars 1 and the product of distinct primes.
+-- | The local advantage of the scalars 1 and the product of distinct primes,
+-- in base-two logarithmic bits.
 --
--- >>> fmap (\total -> abs (total + logBase 2 30) < 1e-12) (localAdvantageSum (2 :| [3,5]))
+-- >>> fmap (\b -> lowerBall b < (-49 / 10) && upperBall b > (-491 / 100)) (localAdvantageSum (2 :| [3, 5]))
 -- Just True
--- >>> localAdvantageSum (2 :| [2,3])
+-- >>> localAdvantageSum (2 :| [2, 3])
 -- Nothing
-localAdvantageSum :: NonEmpty Integer -> Maybe Double
+localAdvantageSum :: NonEmpty Integer -> Maybe (Ball Rational)
 localAdvantageSum primes
   | nub primeList /= primeList || not (all prime primeList) = Nothing
   | otherwise = placewiseMinimumSum 1 (product primeList)
@@ -375,130 +377,200 @@ localAdvantageSum primes
       [(factor, 1)] -> factor == p
       _ -> False
 
--- | The two sides of the integer-matrix Smith-factor comparison, in bits.
+-- | The two sides of the integer-matrix Smith-factor comparison, as rigorous
+-- base-two logarithmic enclosures (bits). The paper states the inequality in
+-- natural logarithms (Dec 14 Simultaneous comparison, main.tex:90); changing
+-- logarithm base rescales both sides by the same positive constant, so the
+-- inequality is unchanged.
 data MatrixComparison = MatrixComparison
-  { matrixLocalSum :: Double,
-    matrixHeightBound :: Double
+  { matrixLocalSum :: Ball Rational,
+    matrixHeightBound :: Ball Rational
   }
   deriving (Eq, Show)
 
--- | Evaluate the Smith-factor formula for independently certified Smith
--- factors and an independently established Frobenius norm. Positive factors
--- must satisfy the Smith divisibility chain; this function does not compute
--- or certify a Smith decomposition.
+-- | Evaluate the Dec 14 Simultaneous-comparison Smith-factor inequality
+-- @sum_p log(q / sum_j |d_j|_p^lambda) <= lambda * log ||T||_F@
+-- (main.tex:94-103), in base-two bits, for independently supplied positive
+-- Smith factors in divisibility-chain order, the squared Frobenius norm
+-- @||T||_F^2@ as a rational, and @lambda > 0@. The supplied factors must
+-- satisfy the Smith divisibility chain; this function neither computes nor
+-- certifies a Smith decomposition.
 --
--- >>> fmap (\result -> matrixLocalSum result <= matrixHeightBound result) (smithComparison (1 :| [4]) (sqrt 17) 1)
+-- >>> fmap (\result -> memberBall 0 (matrixLocalSum result - matrixHeightBound result)) (smithComparison (6 :| []) 36 1)
 -- Just True
--- >>> fmap (\result -> abs (matrixLocalSum result + logBase 2 6) < 1e-12) (smithComparison (6 :| []) 6 1)
+-- >>> fmap (\result -> lowerBall (matrixLocalSum result) <= upperBall (matrixHeightBound result)) (smithComparison (1 :| [4]) 17 1)
 -- Just True
-smithComparison :: NonEmpty Integer -> Double -> Double -> Maybe MatrixComparison
-smithComparison factors frobenius lambda
+-- >>> smithComparison (2 :| [3]) 9 1
+-- Nothing
+smithComparison :: NonEmpty Integer -> Rational -> Rational -> Maybe MatrixComparison
+smithComparison factors frobeniusSquared lambda
   | any (<= 0) factorList || not divisibilityChain = Nothing
-  | not (all finite [frobenius, lambda]) || frobenius <= 0 || lambda <= 0 = Nothing
-  | not (all finite [localSum, heightBound]) = Nothing
-  | otherwise = Just (MatrixComparison localSum heightBound)
+  | lambda <= 0 || frobeniusSquared <= 0 = Nothing
+  | otherwise = do
+      localPart <- P.traverse primeLog primes
+      heightLog <- log2RationalBall frobeniusSquared
+      pure (MatrixComparison (sumBalls localPart) (ballScale (lambda / 2) heightLog))
   where
     factorList = toList factors
     divisibilityChain = and (zipWith (\left right -> right `rem` left == 0) factorList (drop 1 factorList))
     rank = length factorList
     primes = nub (sort (concatMap (fmap fst . primeExponents) factorList))
-    localSum = sum (fmap local primes)
-    local p = logBase 2 (sum (fmap (factorNorm p) factorList) / fromIntegral rank)
-    factorNorm p factor = fromIntegral p ** negate (lambda * fromIntegral (fromMaybe 0 (lookup p (primeExponents factor))))
-    heightBound = lambda * logBase 2 frobenius
+    primeLog p = do
+      terms <- P.traverse (factorTerm p) factorList
+      let average = ballScale (1 / fromIntegral rank) (sumBalls terms)
+      inverseAverage <- recipBall average
+      log2Ball inverseAverage
+    factorTerm p factor =
+      let ord = fromMaybe 0 (P.lookup p (primeExponents factor))
+          powerExponent = negate (lambda * fromIntegral ord)
+       in powRationalBall (fromInteger p) powerExponent
 
--- | A normalized place weight and an expected local gap.
+-- | A normalized place weight and an expected local gap, exact rationals.
 data WeightedGap = WeightedGap
-  { gapPlaceWeight :: Double,
-    gapExpected :: Double
+  { gapPlaceWeight :: Rational,
+    gapExpected :: Rational
   }
   deriving (Eq, Show)
 
--- | Sum expected gaps against normalized local weights.
+-- | Sum expected gaps against normalized local weights, with input validation
+-- only ('Maybe' for malformed weights/gaps, never a claim). The comparison
+-- theorem is in Dec 11 /Adelic comparison for tensors and Hodge filtrations/,
+-- Theorem A.1 (main.tex:386-437), and Dec 14 /Simultaneous adelic comparison
+-- and arithmetic tensor geometry/, Theorem 1.3 (main.tex:215-240): the weighted
+-- sum of expected comparison gaps is bounded by @lambda * h(T)@. Those papers
+-- state natural logarithms; using the same log base on both sides preserves
+-- the inequality.
 --
--- >>> weightedGapSum [WeightedGap 0.5 2, WeightedGap 0.5 4]
--- Just 3.0
+-- >>> weightedGapSum [WeightedGap (1 / 2) 2, WeightedGap (1 / 2) 4]
+-- Just (3 :% 1)
 -- >>> weightedGapSum [WeightedGap (-1) 2]
 -- Nothing
-weightedGapSum :: [WeightedGap] -> Maybe Double
+weightedGapSum :: [WeightedGap] -> Maybe Rational
 weightedGapSum gaps
-  | not (all valid gaps) || not (finite result) = Nothing
-  | otherwise = Just result
+  | any invalid gaps = Nothing
+  | otherwise = Just (sum (fmap (\(WeightedGap weight gap) -> weight * gap) gaps))
   where
-    valid (WeightedGap weight gap) = all finite [weight, gap] && weight >= 0 && gap >= 0
-    result = sum (fmap (\(WeightedGap weight gap) -> weight * gap) gaps)
+    invalid (WeightedGap weight gap) = weight < 0 || gap < 0
 
--- | Check the global budget @sum_v n_v E gap_v <= lambda*h(T)@.
+-- | Outcome of the global comparison budget: the weighted gap sum when the
+-- premises hold, or an explicit premise failure.
+data GapBudgetOutcome
+  = GapBudgetSettled Rational
+  | GapBudgetPremiseFailed
+  deriving (Eq, Show)
+
+-- | Check the global comparison budget @sum_v n_v gap_v <= lambda * h(T)@
+-- (Dec 11 Adelic comparison, Theorem A.1, main.tex:386-437; Dec 14
+-- Simultaneous comparison, Theorem 1.3, main.tex:215-240). The payload carries
+-- the exact weighted gap sum for @Holds@ and @Refuted@; invalid parameters
+-- (nonpositive @lambda@, negative @height@, negative weights/gaps) are
+-- @Inconclusive GapBudgetPremiseFailed@, never collapsed with @Refuted@.
 --
 -- >>> gapBudgetHolds 1 5 [WeightedGap 1 2]
--- Just True
+-- Holds (GapBudgetSettled (2 :% 1))
 -- >>> gapBudgetHolds 1 1 [WeightedGap 1 2]
--- Just False
-gapBudgetHolds :: Double -> Double -> [WeightedGap] -> Maybe Bool
+-- Refuted (GapBudgetSettled (2 :% 1))
+-- >>> gapBudgetHolds 1 5 [WeightedGap (-1) 2]
+-- Inconclusive GapBudgetPremiseFailed
+gapBudgetHolds :: Rational -> Rational -> [WeightedGap] -> Verdict GapBudgetOutcome
 gapBudgetHolds lambda height gaps
-  | not (all finite [lambda, height]) || lambda <= 0 || height < 0 = Nothing
-  | otherwise = fmap (<= lambda * height) (weightedGapSum gaps)
+  | lambda <= 0 || height < 0 = Inconclusive GapBudgetPremiseFailed
+  | otherwise = case weightedGapSum gaps of
+      Nothing -> Inconclusive GapBudgetPremiseFailed
+      Just total
+        | total <= lambda * height -> Holds (GapBudgetSettled total)
+        | otherwise -> Refuted (GapBudgetSettled total)
 
 -- | Markov bound on the total weight where at least one of several expected
--- gaps exceeds the threshold.
+-- gaps exceeds the threshold, as an exact rational formula with validation.
 --
--- >>> simultaneousGapWeight 0.5 0.25 [1,2]
--- Just 6.0
-simultaneousGapWeight :: Double -> Double -> [Double] -> Maybe Double
+-- Provenance unclear ⟜ this helper's formula was not located in the Dec 11
+-- /Adelic comparison/ or Dec 14 /Simultaneous adelic comparison/ papers; no
+-- paper citation is claimed. It is retained only as a finite arithmetic test
+-- helper.
+--
+-- >>> simultaneousGapWeight (1 / 2) (1 / 4) [1, 2]
+-- Just (6 :% 1)
+simultaneousGapWeight :: Rational -> Rational -> [Rational] -> Maybe Rational
 simultaneousGapWeight lambda threshold heights
-  | null heights || not (all finite (lambda : threshold : heights)) = Nothing
-  | lambda <= 0 || threshold <= 0 || any (< 0) heights = Nothing
-  | not (finite result) = Nothing
-  | otherwise = Just result
-  where
-    result = lambda * sum heights / threshold
+  | null heights || lambda <= 0 || threshold <= 0 || any (< 0) heights = Nothing
+  | otherwise = Just (lambda * sum heights / threshold)
 
--- | The additive penalty in the placewise-choice theorem. With
+-- | The additive penalty in the placewise-choice aggregate, as a rigorous
+-- base-two logarithmic 'Ball Rational' enclosure. With
 -- @gamma = sigma/(2(sigma+20))@, it is
--- @w*log2(3/(2^gamma-1))@; the exponent is significant.
+-- @w * log2(3/(2^gamma-1))@; the exponent is significant. The gamma and
+-- penalty formulas have unclear paper provenance (not located in Dec 11 or
+-- Dec 14); no paper citation is claimed. All logarithms here are base two.
 --
 -- >>> placewiseChoicePenalty 0 1
 -- Nothing
--- >>> fmap (> 0) (placewiseChoicePenalty 20 1)
+-- >>> fmap (\b -> lowerBall b < 4 && upperBall b > 3) (placewiseChoicePenalty 20 1)
 -- Just True
-placewiseChoicePenalty :: Double -> Double -> Maybe Double
+placewiseChoicePenalty :: Rational -> Rational -> Maybe (Ball Rational)
 placewiseChoicePenalty sigma width
-  | not (all finite [sigma, width]) || sigma <= 0 || width <= 0 = Nothing
-  | not (finite result) = Nothing
-  | otherwise = Just result
+  | sigma <= 0 || width <= 0 = Nothing
+  | otherwise = do
+      twoGamma <- powRationalBall 2 gamma
+      inverseDenominator <- recipBall (twoGamma - exactBall 1)
+      let ratio = exactBall 3 * inverseDenominator
+      logRatio <- log2Ball ratio
+      pure (ballScale width logRatio)
   where
     gamma = sigma / (2 * (sigma + 20))
-    result = width * logBase 2 (3 / (2 ** gamma - 1))
 
--- | Aggregate numerical hypotheses for placewise choice. The two positive-sum
--- fields are the weighted @log+@ budgets for errors and approximants.
+-- | Aggregate numerical hypotheses for placewise choice, exact rationals. The
+-- two positive-sum fields are the weighted @log+@ budgets for errors and
+-- approximants. The gamma/penalty provenance is unclear as noted at
+-- 'placewiseChoicePenalty'; the tensor-level decompositions and local
+-- measurements remain external inputs to this numerical witness.
 data PlacewiseChoice = PlacewiseChoice
-  { choiceSigma :: Double,
-    choiceWidth :: Double,
-    choiceHeight0 :: Double,
-    choiceErrorLogSum :: Double,
-    choiceErrorPositiveSum :: Double,
-    choiceApproximantPositiveSum :: Double,
-    choiceApproximantHeights :: NonEmpty Double
+  { choiceSigma :: Rational,
+    choiceWidth :: Rational,
+    choiceHeight0 :: Rational,
+    choiceErrorLogSum :: Rational,
+    choiceErrorPositiveSum :: Rational,
+    choiceApproximantPositiveSum :: Rational,
+    choiceApproximantHeights :: NonEmpty Rational
   }
   deriving (Eq, Show)
 
+-- | The certified aggregate bound and its penalty enclosure, in base-two bits.
+data PlacewiseBound = PlacewiseBound
+  { placewisePenaltyBall :: Ball Rational,
+    placewiseBoundBall :: Ball Rational
+  }
+  deriving (Eq, Show)
+
+-- | Outcome of validating the aggregate placewise hypotheses: a certified
+-- bound enclosure, or an explicit premise failure.
+data PlacewiseChoiceOutcome
+  = PlacewiseChoiceSettled PlacewiseBound
+  | PlacewiseChoicePremiseFailed
+  deriving (Eq, Show)
+
 -- | Validate the aggregate placewise hypotheses and return
--- @max_v H(Yv) + penalty@. Tensor-level decompositions and local measurements
--- remain external inputs to this numerical witness.
+-- @max_v H(Yv) + penalty@ as a rigorous base-two logarithmic 'Ball Rational'
+-- enclosure. Valid hypotheses yield @Holds (PlacewiseChoiceSettled ...)@;
+-- failed aggregate hypotheses yield @Inconclusive PlacewiseChoicePremiseFailed@
+-- rather than a bare 'Maybe'. Tensor-level decompositions and local
+-- measurements remain external inputs to this numerical witness.
 --
--- >>> fmap (> 0) (placewiseChoiceBound (PlacewiseChoice 2 1 2 (-4) 0 0 (0 :| [])))
--- Just True
--- >>> placewiseChoiceBound (PlacewiseChoice 2 1 1 (-4) 0 0 (0 :| []))
--- Nothing
-placewiseChoiceBound :: PlacewiseChoice -> Maybe Double
+-- >>> case placewiseChoiceBound (PlacewiseChoice 2 1 2 (-4) 0 0 (0 :| [])) of Holds (PlacewiseChoiceSettled result) -> lowerBall (placewiseBoundBall result) > 0; _ -> False
+-- True
+-- >>> isInconclusive (placewiseChoiceBound (PlacewiseChoice 2 1 1 (-4) 0 0 (0 :| [])))
+-- True
+placewiseChoiceBound :: PlacewiseChoice -> Verdict PlacewiseChoiceOutcome
 placewiseChoiceBound choice
-  | not (all finite [sigma, width, height0, choiceErrorLogSum choice, errorPositive, approximantPositive]) = Nothing
-  | sigma <= 0 || width <= 0 || height0 <= 2 / sigma = Nothing
-  | choiceErrorLogSum choice > negate (sigma * height0) = Nothing
-  | errorPositive < 0 || errorPositive > 10 * height0 || approximantPositive < 0 || approximantPositive > 10 * height0 = Nothing
-  | any (< 0) heights || not (all finite heights) = Nothing
-  | otherwise = fmap (maximum heights +) (placewiseChoicePenalty sigma width)
+  | sigma <= 0 || width <= 0 || height0 <= 2 / sigma = Inconclusive PlacewiseChoicePremiseFailed
+  | choiceErrorLogSum choice > negate (sigma * height0) = Inconclusive PlacewiseChoicePremiseFailed
+  | errorPositive < 0 || errorPositive > 10 * height0 || approximantPositive < 0 || approximantPositive > 10 * height0 = Inconclusive PlacewiseChoicePremiseFailed
+  | any (< 0) heights = Inconclusive PlacewiseChoicePremiseFailed
+  | otherwise = case placewiseChoicePenalty sigma width of
+      Nothing -> Inconclusive PlacewiseChoicePremiseFailed
+      Just penalty ->
+        let bound = exactBall (maximum heights) + penalty
+         in Holds (PlacewiseChoiceSettled (PlacewiseBound penalty bound))
   where
     sigma = choiceSigma choice
     width = choiceWidth choice
@@ -506,3 +578,125 @@ placewiseChoiceBound choice
     errorPositive = choiceErrorPositiveSum choice
     approximantPositive = choiceApproximantPositiveSum choice
     heights = toList (choiceApproximantHeights choice)
+
+-- Private helpers: rigorous rational interval arithmetic for logarithms and
+-- exponentials. They return 'Ball Rational' enclosures only, never floating
+-- point, and round outward to a bounded denominator after each nonlinear step.
+
+ballScale :: Rational -> Ball Rational -> Ball Rational
+ballScale factor interval = exactBall factor * interval
+
+ballDivide :: Ball Rational -> Ball Rational -> Maybe (Ball Rational)
+ballDivide intervalNumerator intervalDenominator = do
+  inverse <- recipBall intervalDenominator
+  pure (intervalNumerator * inverse)
+
+sumBalls :: [Ball Rational] -> Ball Rational
+sumBalls = foldr (+) (exactBall 0)
+
+floorRational :: Rational -> Integer
+floorRational value
+  | denominatorValue < 0 = P.div (negate numeratorValue) (negate denominatorValue)
+  | otherwise = P.div numeratorValue denominatorValue
+  where
+    numeratorValue = numerator value
+    denominatorValue = denominator value
+
+ceilRational :: Rational -> Integer
+ceilRational value = negate (floorRational (negate value))
+
+roundOutBall :: Integer -> Ball Rational -> Ball Rational
+roundOutBall bits interval = fromEndpoints (scaledToRational lowScaled) (scaledToRational highScaled)
+  where
+    grid = 2 P.^ bits
+    lowScaled = floorRational (lowerBall interval * fromInteger grid)
+    highScaled = ceilRational (upperBall interval * fromInteger grid)
+    scaledToRational scaled = fromInteger scaled / fromInteger grid
+
+pow2Rational :: Integer -> Rational
+pow2Rational powerExponent
+  | powerExponent >= 0 = fromInteger (2 P.^ powerExponent)
+  | otherwise = 1 / fromInteger (2 P.^ negate powerExponent)
+
+floorLog2Rational :: Rational -> Integer
+floorLog2Rational value = go 0
+  where
+    go n
+      | value < pow2Rational n = go (n - 1)
+      | value >= pow2Rational (n + 1) = go (n + 1)
+      | otherwise = n
+
+-- | Rational endpoints enclosing @log y@ for @y >= 1@ using the atanh series
+-- @log y = 2 * sum_{i>=0} z^(2i+1)/(2i+1)@ with @z=(y-1)/(y+1) in [0,1/3)@.
+logSeriesBounds :: Rational -> (Rational, Rational)
+logSeriesBounds z = go 0 1 z 0
+  where
+    zSquared = z * z
+    go :: Integer -> Integer -> Rational -> Rational -> (Rational, Rational)
+    go i oddPower power acc
+      | i >= 24 =
+          let tailBound = 2 * power / fromInteger oddPower / (1 - zSquared)
+           in (acc, acc + tailBound)
+      | otherwise =
+          go (i + 1) (oddPower + 2) (power * zSquared) (acc + 2 * power / fromInteger oddPower)
+
+ln2Ball :: Ball Rational
+ln2Ball = fromEndpoints lower upper
+  where
+    (lower, upper) = logSeriesBounds (1 / 3)
+
+lnBallRational :: Rational -> Maybe (Ball Rational)
+lnBallRational value
+  | value <= 0 = Nothing
+  | otherwise = Just (roundOutBall 24 (ballScale (fromInteger n) ln2Ball + logY))
+  where
+    n = floorLog2Rational value
+    y = value / pow2Rational n
+    z = (y - 1) / (y + 1)
+    (logLower, logUpper) = logSeriesBounds z
+    logY = fromEndpoints logLower logUpper
+
+log2RationalBall :: Rational -> Maybe (Ball Rational)
+log2RationalBall value = do
+  logValue <- lnBallRational value
+  intermediate <- ballDivide logValue ln2Ball
+  pure (roundOutBall 24 intermediate)
+
+log2Ball :: Ball Rational -> Maybe (Ball Rational)
+log2Ball interval
+  | lowerBall interval <= 0 = Nothing
+  | otherwise = do
+      lowLog <- lnBallRational (lowerBall interval)
+      highLog <- lnBallRational (upperBall interval)
+      let logInterval = fromEndpoints (lowerBall lowLog) (upperBall highLog)
+      intermediate <- ballDivide logInterval ln2Ball
+      pure (roundOutBall 24 intermediate)
+
+-- | Rational endpoints enclosing @exp x@: Taylor lower and geometric tail
+-- upper for @x >= 0@; reciprocal for @x < 0@.
+expRationalBounds :: Rational -> (Rational, Rational)
+expRationalBounds x
+  | x == 0 = (1, 1)
+  | x < 0 =
+      let (lower, upper) = expRationalBounds (negate x)
+       in (1 / upper, 1 / lower)
+  | otherwise = (lowerSum, lowerSum + 2 * nextTerm)
+  where
+    ceilingValue = (numerator x + denominator x - 1) `quot` denominator x
+    terms = 24 + 2 * ceilingValue
+    (lowerSum, nextTerm) = go 0 1 0
+    go :: Integer -> Rational -> Rational -> (Rational, Rational)
+    go k term acc
+      | k > terms = (acc, term)
+      | otherwise = go (k + 1) (term * x / fromInteger (k + 1)) (acc + term)
+
+powRationalBall :: Rational -> Rational -> Maybe (Ball Rational)
+powRationalBall base powerExponent
+  | base <= 0 = Nothing
+  | powerExponent == 0 || base == 1 = Just (exactBall 1)
+  | otherwise = do
+      logBaseValue <- lnBallRational base
+      let scaledLog = ballScale powerExponent logBaseValue
+          (lowerExp, _) = expRationalBounds (lowerBall scaledLog)
+          (_, upperExp) = expRationalBounds (upperBall scaledLog)
+      pure (roundOutBall 24 (fromEndpoints lowerExp upperExp))
