@@ -12,8 +12,14 @@
 -- constructor for finite direct-sum pairs (S2); the additive subclass is a
 -- finite witness family, not a universal additive-law witness. Unit and zero
 -- normalisation are separate witnesses, 'UnitNormalised' and
--- 'ZeroNormalised': when 'lawZero' is 'Nothing' the zero law returns
--- 'Inconclusive' with a @ZeroUnavailable@ reason, never 'Holds' (S2b).
+-- 'ZeroNormalised'. A 'Nothing' in 'lawZero' is not an unknown test result:
+-- 'lawZeroCrossing' says whether the domain zero has an exact extended-basis
+-- bottom outside the finite chart ('ExactBottomOutsideFinite': @-inf@ in
+-- log-absolute basis, @+inf@ in valuation-exponent basis; the zero law is
+-- total there) or no distinguished zero at all ('UndefinedZeroCoordinate').
+-- 'ZeroNormalised' returns 'Inconclusive' with 'OutsideFiniteBasis' or
+-- 'UndefinedCoordinate' accordingly, never 'Holds' and never a bare
+-- unavailable reason (S2b).
 --
 -- Thus a point with @ζ(T) > ζ(S)@ refutes @S ↝ T@ through 'decide' (S5).
 -- The asymptotic-rank lower-bound argument is literature prose tied to that
@@ -57,6 +63,8 @@ module ATG.Spectral
     LawWitness (..),
     LawCheck (..),
     LawReason (..),
+    ZeroCrossing (..),
+    zeroCrossing,
     checkLaw,
     checkLaws,
     lawsVerdict,
@@ -165,21 +173,55 @@ readableEntropyBound tolerance scale probabilities blockCosts
   | abs (sum probabilities - 1) > tolerance = Nothing
   | otherwise = Just (scale * shannonEntropy (NE.toList probabilities) + sum (NE.zipWith (*) probabilities blockCosts))
 
+-- | Where the domain zero sits in the codomain basis. 'lawZero' holds only
+-- the finite-chart coordinate; 'lawZeroCrossing' records what a 'Nothing'
+-- means, and 'zeroCrossing' classifies both consistently.
+--
+-- 'ExactBottomOutsideFinite' is an exact boundary element, not an unknown
+-- test result: the sign convention belongs to the basis. Log-absolute basis
+-- puts the coordinate of zero at @-inf@ (log 0 = -inf); valuation-exponent
+-- basis puts it at @+inf@. In an extended basis the zero law is total and
+-- exact; a finite chart cannot express the bottom, so 'ZeroNormalised'
+-- reports 'OutsideFiniteBasis' rather than inventing a finite coordinate.
+-- 'UndefinedZeroCoordinate' is the genuine absence of a distinguished zero
+-- (reported as 'UndefinedCoordinate' on the 'LawReason' of an 'Inconclusive'
+-- check).
+data ZeroCrossing
+  = FiniteCoordinate
+  | ExactBottomOutsideFinite
+  | UndefinedZeroCoordinate
+  deriving (Eq, Show)
+
 -- | Codomain operations used to state the four spectral laws on @q@.
--- 'lawZero' is the multiplicative absorbing zero, and is 'Nothing' for
--- codomains without one (for example finite log-space prices). The three
--- zeros are distinct objects: the additive identity @0@ of a scalar or
--- centre/radius enclosure, the multiplicative absorbing zero ('lawZero', what
--- 'ZeroNormalised' checks), and the bottom of an unbounded join (@-inf@ for
--- log-space prices, which 'Price' genuinely lacks so 'lawZero' is 'Nothing').
+-- 'lawZero' is the finite-chart coordinate of the multiplicative absorbing
+-- zero; 'lawZeroCrossing' says what a 'Nothing' means ('ExactBottomOutsideFinite'
+-- for an exact extended-basis bottom, 'UndefinedCoordinate' for a carrier with
+-- no distinguished zero). Use 'zeroCrossing' rather than reading the fields
+-- separately. The three zeros are distinct objects: the additive identity @0@
+-- of a scalar or centre/radius enclosure, the multiplicative absorbing zero
+-- ('lawZero', what 'ZeroNormalised' checks), and the bottom of an unbounded
+-- join (@-inf@ for log-space prices, which 'Price' lacks in its finite chart
+-- so 'lawZero' is 'Nothing' with 'ExactBottomOutsideFinite').
 data LawOps q = LawOps
   { lawTensor :: q -> q -> q,
     lawSum :: q -> q -> q,
     lawUnit :: q,
     lawZero :: Maybe q,
+    lawZeroCrossing :: ZeroCrossing,
     lawLeq :: q -> q -> Bool,
     lawEq :: q -> q -> Bool
   }
+
+-- | Classify the domain-zero image of a codomain basis. A finite 'lawZero'
+-- coordinate is 'FiniteCoordinate'; otherwise the declared 'lawZeroCrossing'
+-- applies, with an inconsistent 'FiniteCoordinate' declaration treated
+-- conservatively as 'UndefinedZeroCoordinate'.
+zeroCrossing :: LawOps q -> ZeroCrossing
+zeroCrossing ops = case lawZero ops of
+  Just _ -> FiniteCoordinate
+  Nothing -> case lawZeroCrossing ops of
+    ExactBottomOutsideFinite -> ExactBottomOutsideFinite
+    _ -> UndefinedZeroCoordinate
 
 -- | Default codomain operations from numhask's semiring classes and 'Ord'.
 semiringLawOps :: (Additive q, Multiplicative q, Ord q) => LawOps q
@@ -189,6 +231,7 @@ semiringLawOps =
       lawSum = (+),
       lawUnit = one,
       lawZero = Just zero,
+      lawZeroCrossing = FiniteCoordinate,
       lawLeq = (<=),
       lawEq = (==)
     }
@@ -220,8 +263,9 @@ data Spectral v q = Spectral
 --
 -- 'UnitNormalised' checks the unit equation @ζ(unit) = one@ only.
 -- 'ZeroNormalised' checks the zero equation @ζ(zero) = lawZero@ with 'lawEq';
--- when 'lawZero' is 'Nothing' it returns 'Inconclusive' with a
--- 'ZeroUnavailable' reason and never 'Holds' (S2b).
+-- when 'lawZero' is 'Nothing' it consults 'zeroCrossing' and returns
+-- 'Inconclusive' with 'OutsideFiniteBasis' (exact extended-basis bottom) or
+-- 'UndefinedCoordinate' (no distinguished zero), never 'Holds' (S2b).
 data LawWitness v q
   = Multiplicative (v, v)
   | Additive (v, v)
@@ -231,10 +275,15 @@ data LawWitness v q
   | ZeroNormalised
   deriving (Eq, Show)
 
--- | Why a law check could not be decided. 'ZeroUnavailable' means the
--- codomain has no absorbing zero ('lawZero = Nothing'), so 'ZeroNormalised'
--- cannot test the zero equation and returns 'Inconclusive'.
-data LawReason = ZeroUnavailable
+-- | Why a law check could not be decided. 'OutsideFiniteBasis' means the
+-- domain zero is an exact extended-basis bottom outside the finite chart
+-- (@-inf@ in log-absolute basis, @+inf@ in valuation-exponent basis), not an
+-- unknown value; 'UndefinedCoordinate' means the carrier has no distinguished
+-- zero at all. Constructor names match @ATG.Reduction@'s reason vocabulary
+-- where shared.
+data LawReason
+  = OutsideFiniteBasis
+  | UndefinedCoordinate
   deriving (Eq, Show)
 
 -- | Observed (left-hand side) and target/bound (right-hand side) values from
@@ -243,8 +292,8 @@ data LawReason = ZeroUnavailable
 -- 'ZeroNormalised' test equality with 'lawEq' (S1, S2); 'Subadditive' and
 -- monotone laws test @observed <= expected@ with 'lawLeq' (for restriction,
 -- @ζ(B) <= ζ(A)@). In particular, 'Subadditive' never tests the classical
--- direct-sum equality (S2, S10). 'lawReason' is 'Just ZeroUnavailable' only on
--- an 'Inconclusive' 'ZeroNormalised' check.
+-- direct-sum equality (S2, S10). 'lawReason' is 'Just OutsideFiniteBasis' or
+-- 'Just UndefinedCoordinate' only on an 'Inconclusive' 'ZeroNormalised' check.
 data LawCheck q = LawCheck
   { lawObserved :: [q],
     lawExpected :: [q],
@@ -257,12 +306,17 @@ data LawCheck q = LawCheck
 -- stated on the codomain (for example 'ZeroNormalised' with
 -- @lawZero = Nothing@).
 --
--- >>> let noZero = LawOps {lawTensor = (*), lawSum = (+), lawUnit = 1, lawZero = Nothing, lawLeq = (<=), lawEq = (==)} :: LawOps Rational
+-- >>> let noZero = LawOps {lawTensor = (*), lawSum = (+), lawUnit = 1, lawZero = Nothing, lawZeroCrossing = ExactBottomOutsideFinite, lawLeq = (<=), lawEq = (==)} :: LawOps Rational
 -- >>> let point = Spectral {spectralName = "no-zero", spectralValue = id, spectralTensor = (*), spectralSum = (+), spectralUnit = 1, spectralZero = 0, spectralOps = noZero, spectralLaws = []}
 -- >>> fmap (const ()) (checkLaw point UnitNormalised)
 -- Holds ()
+-- >>> zeroCrossing noZero
+-- ExactBottomOutsideFinite
 -- >>> checkLaw point ZeroNormalised
--- Inconclusive (LawCheck {lawObserved = [0 :% 1], lawExpected = [], lawReason = Just ZeroUnavailable})
+-- Inconclusive (LawCheck {lawObserved = [0 :% 1], lawExpected = [], lawReason = Just OutsideFiniteBasis})
+-- >>> let undefinedZero = point {spectralOps = noZero {lawZeroCrossing = UndefinedZeroCoordinate}}
+-- >>> checkLaw undefinedZero ZeroNormalised
+-- Inconclusive (LawCheck {lawObserved = [0 :% 1], lawExpected = [], lawReason = Just UndefinedCoordinate})
 checkLaw :: Spectral v q -> LawWitness v q -> Verdict (LawCheck q)
 checkLaw s w = case w of
   Multiplicative (a, b) ->
@@ -283,8 +337,10 @@ checkLaw s w = case w of
      in verdictLeq ops (LawCheck obs expVals Nothing)
   UnitNormalised -> verdictEq ops (LawCheck [f unitVal] [lawUnit ops] Nothing)
   ZeroNormalised -> case lawZero ops of
-    Nothing -> Inconclusive (LawCheck [f zeroVal] [] (Just ZeroUnavailable))
     Just z -> verdictEq ops (LawCheck [f zeroVal] [z] Nothing)
+    Nothing -> case zeroCrossing ops of
+      ExactBottomOutsideFinite -> Inconclusive (LawCheck [f zeroVal] [] (Just OutsideFiniteBasis))
+      _ -> Inconclusive (LawCheck [f zeroVal] [] (Just UndefinedCoordinate))
   where
     f = spectralValue s
     ops = spectralOps s

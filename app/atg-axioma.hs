@@ -248,6 +248,7 @@ logMinPlusPoint =
             lawSum = \(MinPlus a) (MinPlus b) -> MinPlus (logBase 2 (2 ** a + 2 ** b)),
             lawUnit = one,
             lawZero = Nothing,
+            lawZeroCrossing = ExactBottomOutsideFinite,
             lawLeq = \(MinPlus a) (MinPlus b) -> a <= b + 1e-9,
             lawEq = \(MinPlus a) (MinPlus b) -> abs (a - b) < 1e-9
           },
@@ -460,9 +461,16 @@ oracleGapsZeroSplit =
     && isHolds (checkLaw doubleAbsPoint UnitNormalised)
     && isHolds (checkLaw doubleAbsPoint ZeroNormalised)
     && isHolds (checkLaw logMinPlusPoint UnitNormalised)
+    && zeroCrossing (spectralOps logMinPlusPoint) == ExactBottomOutsideFinite
     && case checkLaw logMinPlusPoint ZeroNormalised of
-      Inconclusive c -> lawReason c == Just ZeroUnavailable
+      Inconclusive c -> lawReason c == Just OutsideFiniteBasis
       _ -> False
+    && zeroCrossing (spectralOps undefinedZeroPoint) == UndefinedZeroCoordinate
+    && case checkLaw undefinedZeroPoint ZeroNormalised of
+      Inconclusive c -> lawReason c == Just UndefinedCoordinate
+      _ -> False
+  where
+    undefinedZeroPoint = logMinPlusPoint {spectralOps = (spectralOps logMinPlusPoint) {lawZeroCrossing = UndefinedZeroCoordinate}}
 
 oracleGapsRankIdentities :: Bool
 oracleGapsRankIdentities =
@@ -538,7 +546,7 @@ oracleGapsWeilBoundary =
 oracleGapChecks :: [Check]
 oracleGapChecks =
   [ Check "oracle-gaps: Additive strict equality witnesses on matrixRankPoint and Refuted on scalar absolute points" oracleGapsAdditiveStrict,
-    Check "oracle-gaps: UnitNormalised and ZeroNormalised split; logMinPlus ZeroNormalised is Inconclusive ZeroUnavailable" oracleGapsZeroSplit,
+    Check "oracle-gaps: UnitNormalised and ZeroNormalised split; logMinPlus ZeroNormalised is Inconclusive OutsideFiniteBasis and UndefinedCoordinate stays distinct" oracleGapsZeroSplit,
     Check "oracle-gaps: rank product and sum identities on aligned cuts; diagonal unit rank r = 1,2,3" oracleGapsRankIdentities,
     Check "oracle-gaps: Weil zeta denominator, series identity, functional equation and wrong-denominator mutant" oracleGapsWeilZeta,
     Check "oracle-gaps: Newton root valuations with multiplicity, sign convention and polynomial-product oracle" oracleGapsRootValuations,
