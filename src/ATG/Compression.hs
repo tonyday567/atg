@@ -1,6 +1,14 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Exact restriction-and-sum compressions and their spectral price bounds.
+--
+-- Source ⟜ arithmetic tensor geometry [AT] @main.tex:279-298@ and
+-- @main.tex:5638-5644@ (`eq:A-sum`): the direct-sum/ordinary-sum soft rule
+-- @H(Σ_j V_j) ≤ Δ log₂ Σ_j 2^{H(V_j)/Δ} ≤ max_j H(V_j) + Δ log₂ m@.
+-- 'certifyCompression' checks exact reconstruction as a 'Verdict';
+-- 'compressionBound' evaluates the soft clause in the legacy Double planar
+-- carrier (see the deferred carrier note on 'compressionBound').
+-- Oracle ledger ⟜ P3.
 module ATG.Compression
   ( Restricted (..),
     CompressionTerm (..),
@@ -76,7 +84,22 @@ certifyCompression compression =
 
 -- | Bound a sum of restricted terms by the smooth maximum of their prices.
 --
--- The term prices must bound the same compatible spectral system at the given placement.
+-- This is the [AT] @main.tex:279-298@ / @:5638-5644@ soft sum rule
+-- @H(Σ_j V_j) ≤ Δ log₂ Σ_j 2^{H(V_j)/Δ}@ with @Δ = placementWidth sites@,
+-- evaluated by 'smoothMaximum'. The second discrete cardinality clause
+-- (@+ Δ log₂ m@) is not included here; it is 'ATG.Price.priceJoinBound' for
+-- bits. The term prices must bound the same compatible spectral system at the
+-- given placement.
+--
+-- Carrier status ⟜ this function stays @Maybe Double@ because
+-- 'CompressionTerm.termPrice' is Double and 'placementWidth' is the legacy
+-- Double planar geometry; it returns 'Nothing' both for an arity mismatch
+-- and for a failed 'certifyCompression'. That makes it a numerical calculator
+-- and validation wrapper, not a claim check; the reconstruction claim is
+-- 'certifyCompression' ('Verdict'). An exact/Ball variant would need the term
+-- carrier lifted first; Planar.placementWidthBall and Price.wirePriceBall
+-- provide the exact rational planar geometry for that future path. Do not
+-- read 'Nothing' as a refutation of a compression claim.
 --
 -- >>> let embed0 = (F.array @'[2, 1] [1, 0] :: F.Array '[2, 1] Int)
 -- >>> let embed1 = (F.array @'[2, 1] [0, 1] :: F.Array '[2, 1] Int)

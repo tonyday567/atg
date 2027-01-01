@@ -1,11 +1,18 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Planar placement geometry and bounds for compatible spectral measurements.
--- These functions evaluate the book's inequalities; they do not construct the
--- cited compatible measurements themselves.
+-- Two-dimensional only: 'NumHask.Space.Point.Point' is planar and
+-- 'NumHask.Space.Convex.meanWidthPlanar' is the planar mean width
+-- ([EG] intro.tex:39-58; book Ch 4/7/9-11). 'placementWidth' keeps the
+-- Double calculator used by examples; 'placementWidthBall' is the exact
+-- rational-point path with a rational square-root enclosure in 'Ball'
+-- ('NumHask.Space.Ball'). These functions evaluate the cited inequalities;
+-- they do not construct the compatible measurements themselves, and no
+-- general n-D Hilbert-space or arbitrary-metric mean width is claimed.
 module ATG.Planar
   ( validPlacement,
     placementWidth,
+    placementWidthBall,
     transportBound,
     copyingBound,
     detourGain,
@@ -26,7 +33,8 @@ import ATG.TwoError (ErrorRates (..), validErrorRates)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import NumHask.Prelude
-import NumHask.Space.Convex (convexHull, meanWidthPlanar)
+import NumHask.Space.Ball (Ball, exactBall, fromEndpoints)
+import NumHask.Space.Convex (convexHull, meanWidthPlanar, vertices)
 import NumHask.Space.Point (Point (..))
 import Prelude qualified as P
 
@@ -35,6 +43,7 @@ import Prelude qualified as P
 -- >>> :set -XRebindableSyntax
 -- >>> import Data.List.NonEmpty (NonEmpty (..))
 -- >>> import NumHask.Prelude
+-- >>> import NumHask.Space.Ball (lowerBall, upperBall)
 -- >>> import NumHask.Space.Point (Point (..))
 -- >>> import ATG.Planar
 -- >>> import ATG.TwoError
@@ -56,6 +65,60 @@ validPlacement = all finitePoint
 -- 5.0
 placementWidth :: NonEmpty (Point Double) -> Double
 placementWidth = meanWidthPlanar . convexHull
+
+-- | Exact rational planar mean width enclosed in 'Ball Rational'.
+--
+-- The convex hull and its half-perimeter are computed exactly over 'Rational'
+-- points; each Euclidean edge length is enclosed by a rational square-root
+-- interval (scale @2^32@). A rational point placement therefore has a
+-- certified width in bits-ready units; no 'Double' or 'sqrt' is needed.
+-- A single-point placement has width zero and a two-point segment has its
+-- exact length when the squared distance is a rational square.
+--
+-- >>> (lowerBall (placementWidthBall (Point 0 0 :| [Point 3 4])), upperBall (placementWidthBall (Point 0 0 :| [Point 3 4])))
+-- (5 :% 1,5 :% 1)
+-- >>> let rectangle = Point 0 0 :| [Point 3 0, Point 3 4, Point 0 4]
+-- >>> (lowerBall (placementWidthBall rectangle), upperBall (placementWidthBall rectangle))
+-- (7 :% 1,7 :% 1)
+-- >>> let diagonal = placementWidthBall (Point 0 0 :| [Point 1 1])
+-- >>> lowerBall diagonal < upperBall diagonal && lowerBall diagonal * lowerBall diagonal <= 2 && 2 <= upperBall diagonal * upperBall diagonal
+-- True
+placementWidthBall :: NonEmpty (Point Rational) -> Ball Rational
+placementWidthBall points =
+  case vertices (convexHull points) of
+    _ :| [] -> exactBall zero
+    a :| [b] -> distanceBall a b
+    a :| b : rest ->
+      let starts = a :| b : rest
+          ends = b :| (rest <> [a])
+       in sum (NE.zipWith distanceBall starts ends) * exactBall (1 / 2)
+
+distanceBall :: Point Rational -> Point Rational -> Ball Rational
+distanceBall (Point x1 y1) (Point x2 y2) =
+  sqrtBall ((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2))
+
+sqrtBall :: Rational -> Ball Rational
+sqrtBall value
+  | value < zero = error "sqrtBall: negative value"
+  | value == zero = exactBall zero
+  | exact = exactBall (fromIntegral root / fromIntegral scale)
+  | otherwise = fromEndpoints (fromIntegral root / fromIntegral scale) (fromIntegral (root + 1) / fromIntegral scale)
+  where
+    n = numerator value
+    d = denominator value
+    scale = 2 P.^ (32 :: Int) :: Integer
+    target = (n * scale * scale) `P.div` d
+    root = integerSqrt target
+    exact = root * root * d == n * scale * scale
+
+integerSqrt :: Integer -> Integer
+integerSqrt n
+  | n <= 0 = 0
+  | otherwise = go n
+  where
+    go x =
+      let y = (x + n `P.div` x) `P.quot` 2
+       in if y >= x then x else go y
 
 -- | Bound absolute measurement change when legs move between placements.
 -- Every moved leg carries its positive local dimension.
