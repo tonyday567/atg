@@ -105,7 +105,8 @@ import ATG.Position
 import ATG.Pressure hiding (Cut (..), cut, cutAtoms, cutExcess, cutRank, subcuts)
 import ATG.Price
 import ATG.Rank
-import ATG.Reduction hiding (ReductionReason (OutsideFiniteBasis, UndefinedCoordinate))
+import ATG.Reduction (ReductionReason (CheckInconclusive, PremiseUnavailable, Unlifted))
+import ATG.Reduction hiding (ReductionReason (..))
 import ATG.Restriction
 import ATG.SliceRank
 import ATG.Spectral

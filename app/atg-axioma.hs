@@ -1015,6 +1015,49 @@ checks =
           && fromLogBasis (logBasisFinite (0 / 0 :: Double)) == Nothing
           && fmap logBasisReason (crossLogBasis (logBasisZero :: LogBasis Rational)) == Inconclusive (Just R.OutsideFiniteBasis)
           && fmap logBasisReason (crossLogBasis (logBasisFinite (3 :: Rational))) == Holds Nothing
+      ),
+    Check
+      "Price numhask instances agree with priceLawsHold and distributivity"
+      ( priceLawsHold
+          && all (\a -> a * one == a && one * a == a) priceLawFamily
+          && all (\a -> a \/ a == a) priceLawFamily
+          && and [a \/ b == priceJoin a b | a <- priceLawFamily, b <- priceLawFamily]
+          && and [a * (b \/ c) == (a * b) \/ (a * c) | a <- priceLawFamily, b <- priceLawFamily, c <- priceLawFamily]
+      ),
+    Check
+      "Price join instance mutant (min instead of max) fails the JoinSemiLattice witness"
+      (let a = Price 3; b = Price 2 in (a \/ b == Price 3) && (Price (min (priceBits a) (priceBits b)) /= priceJoin a b)),
+    Check
+      "priceJoinBound exact n=1/n=2/n=power-of-two and cardinality interval n=3"
+      ( priceJoinBound 1 (Price 3 :| []) == exactBall 3
+          && priceJoinBound 2 (Price 0 :| [Price 0]) == exactBall 2
+          && lowerBall (priceJoinBound 1 (Price 0 :| [Price 0, Price 0])) == 25 / 16
+          && upperBall (priceJoinBound 1 (Price 0 :| [Price 0, Price 0])) == 13 / 8
+          && upperBall (priceJoinBound 1 (Price 0 :| [Price 0, Price 0])) > priceBits (priceJoin (Price 0) (Price 0))
+      ),
+    Check
+      "priceJoinBound cardinality mutant (dropping delta log2 n) under-bounds three terms"
+      (let b = priceJoinBound 1 (Price 0 :| [Price 0, Price 0]) in upperBall b > priceBits (priceJoin (Price 0) (Price 0)) && exactBall 0 /= b),
+    Check
+      "placementWidthBall exact rational planar widths and sqrt2 certification"
+      ( lowerBall (placementWidthBall (Point 0 0 :| [Point 3 4])) == 5
+          && upperBall (placementWidthBall (Point 0 0 :| [Point 3 4])) == 5
+          && lowerBall (placementWidthBall (Point 0 0 :| [Point 3 0, Point 3 4, Point 0 4])) == 7
+          && upperBall (placementWidthBall (Point 0 0 :| [Point 3 0, Point 3 4, Point 0 4])) == 7
+          && lowerBall (placementWidthBall (Point 0 0 :| [Point 0 0])) == 0
+          && let d = placementWidthBall (Point 0 0 :| [Point 1 1]) in lowerBall d < upperBall d && lowerBall d * lowerBall d <= 2 && 2 <= upperBall d * upperBall d
+      ),
+    Check
+      "placementWidthBall squared-distance mutant fails irrational enclosure"
+      (let d = placementWidthBall (Point 0 0 :| [Point 1 1]) in not (lowerBall d <= 2 && 2 <= upperBall d)),
+    Check
+      "wirePriceBall exact rational wire price and nonpositive dimension validation"
+      ( fmap lowerBall (wirePriceBall (Point 0 0 :| [Point 3 4]) 4) == Just 10
+          && fmap upperBall (wirePriceBall (Point 0 0 :| [Point 3 4]) 4) == Just 10
+          && fmap lowerBall (wirePriceBall (Point 0 0 :| [Point 3 0, Point 3 4, Point 0 4]) 4) == Just 14
+          && wirePriceBall (Point 0 0 :| [Point 3 4]) 0 == Nothing
+          && fmap lowerBall (wirePriceBall (Point 0 0 :| [Point 3 4]) 4) == Just 10
+          && fmap lowerBall (Just (placementWidthBall (Point 0 0 :| [Point 3 4]))) /= Just 10
       )
   ]
 
