@@ -112,7 +112,8 @@ smithCheck oracles = Check "Smith-factor local sums and Hadamard bounds match De
   (Just scalar, Just diagonal) ->
     checkResult "smith_6" scalar
       && checkResult "smith_1_4" diagonal
-      && lowerBall (matrixLocalSum scalar) <= upperBall (matrixHeightBound scalar) && lowerBall (matrixHeightBound scalar) <= upperBall (matrixLocalSum scalar)
+      && lowerBall (matrixLocalSum scalar) <= upperBall (matrixHeightBound scalar)
+      && lowerBall (matrixHeightBound scalar) <= upperBall (matrixLocalSum scalar)
       && lowerBall (matrixLocalSum diagonal) <= upperBall (matrixHeightBound diagonal)
   _ -> False
   where

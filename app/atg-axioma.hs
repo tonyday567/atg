@@ -1078,11 +1078,33 @@ checks =
     Check
       "Adelic provenance helpers: placewise penalty enclosure and unclear-provenance helpers stay exact"
       ( fmap (\b -> lowerBall b < 4 && upperBall b > 3) (placewiseChoicePenalty 20 1) == Just True
-          && not (placewiseChoicePenalty 0 1 == Just (exactBall 0))
+          && (placewiseChoicePenalty 0 1 /= Just (exactBall 0))
           && placewiseMinimumSum 1 0 == Nothing
           && simultaneousGapWeight (1 / 2) (1 / 4) [1, 2] == Just 6
-          && not (simultaneousGapWeight 0 (1 / 4) [1, 2] == Just 0)
-      )
+          && (simultaneousGapWeight 0 (1 / 4) [1, 2] /= Just 0)
+      ),
+    Check
+      "Admissibility finite exact dyadic check: pass, refute, premises, tie and invalid inputs"
+      ( fmap admissibilityNormSquared (checkAdmissibility 3 [1, 2] (1 / 2) 3) == Holds (Just 5)
+          && fmap admissibilityNormSquared (checkAdmissibility 3 [1, 2] (1 / 2) 7) == Refuted (Just 5)
+          && (case checkAdmissibility 3 [0, 8] 1 1 of Inconclusive r -> admissibilityResidues r == Just [0, 0] && admissibilityNormSquared r == Just 0; _ -> False)
+          && (case checkAdmissibility 3 [3, 3] 1 1 of Inconclusive r -> admissibilityNormSquared r == Just 18; _ -> False)
+          && (case checkAdmissibility 2 [2] 1 1 of Inconclusive r -> admissibilityResidues r == Just [-2] && admissibilityNormSquared r == Just 4 && admissibilityPhiBound r == Just 8; _ -> False)
+          && (case checkAdmissibility 1 [1] 1 1 of Inconclusive r -> admissibilityNormSquared r == Nothing; _ -> False)
+          && (case checkAdmissibility 3 [1] 0 1 of Inconclusive r -> admissibilityPremise r == Just "supplied phi values must be positive"; _ -> False)
+      ),
+    Check
+      "Admissibility premism mutant: zero/oversized norm cannot become Holds and 4a weakening flips the rational pass"
+      ( (case checkAdmissibility 3 [0, 8] 1 1 of Holds _ -> False; _ -> True)
+          && (case checkAdmissibility 3 [1, 2] (1 / 2) 3 of Holds _ -> True; _ -> False)
+          && (checkAdmissibility 3 [1, 2] (1 / 2) 7 == Refuted (AdmissibilityReport 3 [1, 2] (1 / 2) 7 (Just [1, 2]) (Just 5) (Just 6) Nothing))
+      ),
+    Check
+      "Cut numhask JoinSemiLattice MeetSemiLattice LowerBounded agree with sumCut meetCut and empty cut"
+      (let x = cut [0]; y = cut [1] in x \/ y == sumCut x y && x /\ y == meetCut x y && bottom == cut [] && x \/ bottom == x && x /\ bottom == bottom && meetCut x (x \/ y) == x),
+    Check
+      "Cut lattice mutant (swapped join/meet or nonempty bottom) fails the instance-agreement witness"
+      (let x = cut [0]; y = cut [1] in meetCut x (x \/ y) == x && x \/ y /= x /\ y && cut [0] /= bottom)
   ]
 
 main :: IO ()
