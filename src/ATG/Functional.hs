@@ -2,6 +2,8 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Marginal moment polytopes and weighted marginal-entropy functionals.
+-- Source ⟜ Strassen, /The asymptotic spectrum of tensors/ (1988), support
+-- functionals; the fixed-basis implementation does not prove basis independence.
 module ATG.Functional
   ( Triple (..),
     Marginals (..),

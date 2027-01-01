@@ -1,6 +1,7 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Finite rank observations with independent exact factorization certificates.
+-- Source ⟜ Paper I, Definition 2.3 (flattening rank).
 module ATG.Rank
   ( fullRank,
     RankReport (..),

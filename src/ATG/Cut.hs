@@ -126,6 +126,21 @@ sumCut a b = cut (cutAtoms a <> cutAtoms b)
 meetCut :: Cut -> Cut -> Cut
 meetCut a b = cut [atom | atom <- cutAtoms a, atom `P.elem` cutAtoms b]
 
+-- | 'sumCut' and 'meetCut' are the numhask lattice operations. The existing
+-- @atg-axioma@ @cutLatticeLaws@ witness covers the finite law family.
+--
+-- >>> let x = cut [0]; y = cut [1]
+-- >>> (x \/ y, x /\ y, bottom) == (sumCut x y, meetCut x y, cut [])
+-- True
+instance JoinSemiLattice Cut where
+  (\/) = sumCut
+
+instance MeetSemiLattice Cut where
+  (/\) = meetCut
+
+instance LowerBounded Cut where
+  bottom = cut []
+
 -- | All cuts contained in a given cut.
 --
 -- >>> subcuts (cut [0, 1])

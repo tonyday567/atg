@@ -1,7 +1,8 @@
 {-# LANGUAGE RebindableSyntax #-}
 
--- | Elementary modular-comparison constructions from Chapter 10.
--- Geometric extension and modular spectral planes remain cited inputs.
+-- | Elementary modular-comparison constructions.
+-- Source ⟜ Paper I, §§5–8 and Theorem 8.1. Geometric extension and modular
+-- spectral planes are cited inputs, not constructions in this module.
 module ATG.Modular
   ( normTailRate,
     divisibilityExponent,
@@ -128,7 +129,7 @@ modularGrid modulus west south
         incomingWest = if column == 0 then west !! row else grid !! row !! (column - 1)
         incomingSouth = if row == 0 then south !! column else grid !! (row - 1) !! column
 
--- | Evaluate Chapter 10's refined estimate as a lower bound on @P(Z)@.
+-- | Evaluate Paper I Theorem 8.1's refined estimate as a lower bound on @P(Z)@.
 -- The two excess arguments are the nonnegative @K_L@ and @K_G@ inputs.
 --
 -- >>> refinedPlanarBound (ErrorRates 0 0 1) 1.5 0 0 1.5

@@ -1,7 +1,9 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Vanishing-order filtrations, polynomial orbit tests and evaluation grids.
--- Simultaneous adelic comparison and the monodromy theorems remain cited inputs.
+-- Source ⟜ Paper XIII's simultaneous filtration comparison and [MO], Theorem
+-- 7.3; see perelman2026-atg-book.md:4725-4744. Those global theorems remain
+-- cited inputs.
 module ATG.Filtration
   ( filtrationDimensions,
     meanOrder,

@@ -24,25 +24,11 @@
 -- 'rootValuations' returns those slope values with multiplicity
 -- (segment horizontal width).
 --
--- Validity boundary ⟜ 'newtonAboveHodge' compares two hand-supplied polygons.
--- Equal endpoints and pointwise nonnegativity certify that comparison
--- procedure, not Mazur's theorem: the inputs are not verified to be the Newton
--- polygon of an F-crystal nor the Hodge polygon of its Hodge filtration. The
--- pressure/slope-is-rank reading stays an internal analogy until independently
--- sourced. Finite certificate reading ⟜ integer coefficients give rational
--- valuations and slopes, and the comparison is exact rational arithmetic.
---
--- Oracle ledger ⟜ N1–N7 in /home/tony/coffee/loom/atg-oracle-ledger.md.
--- N1 (lower hull) is witnessed by the polygon doctests; N2 (root valuations as
--- negative slopes with multiplicity and pinned sign convention) by
--- 'rootValuations'; N3 is the deliberate hand-supplied comparison boundary
--- above; N4 has slope witnesses and the @hodgePolygon [1,1]@ doctest (which is
--- the Hodge polygon of slopes @[1,1]@, not the slope-@1/2@ supersingular
--- Newton polygon); N5 (supersingular iff @a_p = 0@ over @F_p@, @p >= 5@) lives
--- as @ATG.Weil.isSupersingularTrace@ / @ATG.Weil.isSupersingularCurve@ with a
--- cross-module slope witness in @atg-axioma@; N6 uses 'multiplyPolynomials'
--- with the product slope-multiset doctests below; N7 is the deliberate
--- pressure/slope-is-rank analogy boundary.
+-- Validity boundary (N1–N7) ⟜ 'newtonAboveHodge' exactly compares two
+-- hand-supplied rational polygons. Equal endpoints and pointwise comparison do
+-- not prove that they arise from an F-crystal and its Hodge filtration, so this
+-- is not a mechanization of Mazur's theorem; the pressure/slope-is-rank reading
+-- remains an unsourced analogy.
 module ATG.NewtonHodge
   ( Polygon,
     newtonPolygon,

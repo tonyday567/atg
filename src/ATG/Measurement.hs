@@ -1,6 +1,8 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Exact order profiles and local readings for spectral height inequalities.
+-- Source ⟜ Paper XIII, §1 local measurements and Theorem A.1; global adelic
+-- comparison remains a cited input.
 module ATG.Measurement
   ( Window (..),
     Profile,

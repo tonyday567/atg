@@ -1,6 +1,8 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Exact coprime-sum arithmetic and symbolic thresholds for the abc conjecture.
+-- Source ⟜ the abc application in perelman2026-atg-book.md:4223-4239; these
+-- finite computations do not prove the conjecture or its cited tensor argument.
 module ATG.Abc
   ( AbcTriple (..),
     radical,
