@@ -32,6 +32,7 @@ module ATG
     module ATG.Value,
     module ATG.Rank,
     module ATG.Price,
+    module ATG.Reduction,
     module ATG.Position,
     module ATG.Pressure,
     module ATG.Compression,
@@ -82,6 +83,7 @@ import ATG.Position
 import ATG.Pressure
 import ATG.Price
 import ATG.Rank
+import ATG.Reduction
 import ATG.Restriction
 import ATG.SliceRank
 import ATG.Spectral

@@ -17,8 +17,10 @@ import Data.These (These (..))
 import NumHask.Array qualified as A
 import NumHask.Array.Fixed qualified as F
 import NumHask.Array.Shape qualified as S
+import NumHask.Data.Positive (maybePositive)
 import NumHask.Free.Carriers (MinPlus (..))
 import NumHask.Prelude
+import NumHask.Space.Ball (Ball, exactBall, fromEndpoints, lowerBall, upperBall, widenBall)
 import NumHask.Space.Convex (ConvexHull, convexHull, support)
 import NumHask.Space.Point (Point (..))
 import Numeric.Natural (Natural)
@@ -556,6 +558,208 @@ oracleGapChecks =
     Check "oracle-gaps: W4 extension counts recurrence cross-checked against brute-force F_{q^2} count" oracleGapsExtensionCheck
   ]
 
+-- Reduction bridge witnesses
+
+data ValuationClaim
+  = ValuationAtLeastMinimum Integer [Rational]
+  | ValuationEqualsMinimum Integer [Rational]
+  | ValuationAtLeastValue Integer [Rational] Int
+  deriving (Eq, Show)
+
+data ValuationReport = ValuationReport
+  { valuationClaimReport :: ValuationClaim,
+    valuationSumValuation :: Maybe Int,
+    valuationMinimumValuation :: Maybe Int,
+    valuationMinimumCount :: Int,
+    valuationReason :: Maybe ReductionReason
+  }
+  deriving (Eq, Show)
+
+valuationTerms :: ValuationClaim -> (Integer, [Rational])
+valuationTerms claim = case claim of
+  ValuationAtLeastMinimum p xs -> (p, xs)
+  ValuationEqualsMinimum p xs -> (p, xs)
+  ValuationAtLeastValue p xs _ -> (p, xs)
+
+valuationList :: Integer -> [Rational] -> Maybe [Int]
+valuationList p xs = case xs of
+  [] -> Just []
+  x : rest -> case pAdicValuation p x of
+    Nothing -> Nothing
+    Just value -> fmap (value :) (valuationList p rest)
+
+valuationReduce :: ValuationClaim -> ValuationReport
+valuationReduce claim =
+  ValuationReport
+    { valuationClaimReport = claim,
+      valuationSumValuation = sumValuation,
+      valuationMinimumValuation = minimumValuation,
+      valuationMinimumCount = minCount,
+      valuationReason = reason
+    }
+  where
+    (p, xs) = valuationTerms claim
+    primeOk = case primeExponents p of
+      [(factor, 1)] -> factor == p
+      _ -> False
+    total = sum xs
+    sumValuation = if total == 0 then Nothing else pAdicValuation p total
+    values = fromMaybe [] (valuationList p xs)
+    minimumValuation = case values of
+      [] -> Nothing
+      _ -> Just (minimum values)
+    minCount = case minimumValuation of
+      Nothing -> 0
+      Just low -> length [value | value <- values, value == low]
+    reason
+      | not primeOk = Just (PremiseUnavailable "non-prime modulus")
+      | null xs = Just (PremiseUnavailable "empty summand list")
+      | 0 `elem` xs = Just (PremiseUnavailable "zero summand")
+      | total == 0 = Just (PremiseUnavailable "zero sum")
+      | otherwise = Nothing
+
+valuationCheck :: ValuationReport -> CheckResult 'Exact ValuationReport
+valuationCheck report
+  | Just _ <- valuationReason report = ExactCheck (Inconclusive report)
+  | otherwise =
+      ExactCheck $ case valuationClaimReport report of
+        ValuationAtLeastMinimum _ _ -> boundVerdict
+        ValuationEqualsMinimum _ _ -> equalityVerdict
+        ValuationAtLeastValue _ _ lower -> lowerVerdict lower
+  where
+    unavailable = Inconclusive (report {valuationReason = Just (PremiseUnavailable "valuation unavailable")})
+    boundVerdict = case (valuationSumValuation report, valuationMinimumValuation report) of
+      (Just sumValue, Just minimumValue) -> if sumValue >= minimumValue then Holds report else Refuted report
+      _ -> unavailable
+    equalityVerdict = case (valuationSumValuation report, valuationMinimumValuation report, valuationMinimumCount report) of
+      (Just sumValue, Just minimumValue, 1) -> if sumValue == minimumValue then Holds report else Refuted report
+      (Just _, Just _, _) -> Inconclusive (report {valuationReason = Just (PremiseUnavailable "non-unique minimum")})
+      _ -> unavailable
+    lowerVerdict lower = case valuationSumValuation report of
+      Just sumValue -> if sumValue >= lower then Holds report else Refuted report
+      Nothing -> unavailable
+
+valuationSumReduction :: Reduction 'Exact ValuationClaim ValuationReport ValuationReport
+valuationSumReduction =
+  Reduction
+    { reductionName = "p-adic valuation-sum bounds",
+      reduce = valuationReduce,
+      check = valuationCheck,
+      liftHolds = Just . valuationClaimReport,
+      liftRefuted = Just . valuationClaimReport
+    }
+
+data CutRankClaim = CutRankClaim
+  { cutRankClaimCut :: Cut,
+    cutRankClaimTensor :: F.Array '[2, 2, 2] Rational,
+    cutRankClaimLower :: Int
+  }
+  deriving (Eq)
+
+data CutRankTarget = CutRankTarget
+  { cutRankTargetClaim :: CutRankClaim,
+    cutRankTargetMatrix :: Maybe (A.Array Rational)
+  }
+
+data CutRankReport = CutRankReport
+  { cutRankReportClaim :: CutRankClaim,
+    cutRankReportRank :: Maybe Int,
+    cutRankReportReason :: Maybe ReductionReason
+  }
+  deriving (Eq)
+
+cutRankReduce :: CutRankClaim -> CutRankTarget
+cutRankReduce claim =
+  CutRankTarget claim (splitCutRows (cutRankClaimCut claim) (cutRankClaimTensor claim))
+
+cutRankCheck :: CutRankTarget -> CheckResult 'Exact CutRankReport
+cutRankCheck target = ExactCheck outcome
+  where
+    claim = cutRankTargetClaim target
+    required = cutRankClaimLower claim
+    report rank reason = CutRankReport claim rank reason
+    outcome = case cutRankTargetMatrix target of
+      Nothing -> Inconclusive (report Nothing (Just (PremiseUnavailable "unobserved cut")))
+      Just matrix -> case rationalRank matrix of
+        Nothing -> Inconclusive (report Nothing (Just (PremiseUnavailable "rank unavailable")))
+        Just rank ->
+          if rank >= required
+            then Holds (report (Just rank) Nothing)
+            else Refuted (report (Just rank) Nothing)
+
+cutRankReduction :: Reduction 'Exact CutRankClaim CutRankTarget CutRankReport
+cutRankReduction =
+  Reduction
+    { reductionName = "cut flattening exact rational rank",
+      reduce = cutRankReduce,
+      check = cutRankCheck,
+      liftHolds = Just . cutRankReportClaim,
+      liftRefuted = const Nothing
+    }
+
+evalPolyMod :: Integer -> [Integer] -> Integer -> Integer
+evalPolyMod modulus coefficients x = step 0 (P.reverse coefficients)
+  where
+    step acc [] = acc `P.mod` modulus
+    step acc (c : rest) = step ((acc * x + c) `P.mod` modulus) rest
+
+data PolynomialSample = PolynomialSample
+  { samplePrime :: Integer,
+    samplePoints :: [Integer],
+    sampleAgrees :: Bool
+  }
+  deriving (Eq, Show)
+
+polynomialProbe :: Integer -> [Integer] -> [Integer] -> [Integer] -> Probe PolynomialSample
+polynomialProbe modulus left right points =
+  if agrees
+    then probeHolds payload
+    else probeRefuted payload
+  where
+    agrees = all (\x -> evalPolyMod modulus left x == evalPolyMod modulus right x) points
+    payload = PolynomialSample modulus points agrees
+
+reductionPolynomialDifference, reductionZeroDifference :: [Integer]
+reductionPolynomialDifference = [0, 4, 1, 4, 1]
+reductionZeroDifference = [0]
+
+reductionCollidingProbe :: Probe PolynomialSample
+reductionCollidingProbe = polynomialProbe 5 reductionPolynomialDifference reductionZeroDifference [0]
+
+reductionExhaustiveResult, reductionTruncatedResult :: CheckResult 'Exact [PolynomialSample]
+reductionExhaustiveResult = exhaustiveCheck [0 .. 4] (\x -> polynomialProbe 5 reductionPolynomialDifference reductionZeroDifference [x])
+reductionTruncatedResult = exhaustiveCheck [0 .. 3] (\x -> polynomialProbe 5 reductionPolynomialDifference reductionZeroDifference [x])
+
+data BallExceedsClaim = BallExceedsClaim
+  { exceedsLeft :: Ball Rational,
+    exceedsRight :: Ball Rational
+  }
+  deriving (Eq, Show)
+
+ballExceedsReduction :: Reduction 'Bounded BallExceedsClaim BallExceedsClaim BallPair
+ballExceedsReduction =
+  Reduction
+    { reductionName = "bounded enclosure exceeds",
+      reduce = id,
+      check = \claim -> BoundedCheck (checkExceeds (exceedsLeft claim) (exceedsRight claim)),
+      liftHolds = \pair -> Just (BallExceedsClaim (ballLeft pair) (ballRight pair)),
+      liftRefuted = \pair -> Just (BallExceedsClaim (ballLeft pair) (ballRight pair))
+    }
+
+reductionBudgetBall, reductionBudgetRightBall, reductionThresholdBall, reductionCombinedBall :: Ball Rational
+reductionBudgetBall = fromEndpoints (11 / 10) (9 / 10)
+reductionBudgetRightBall = fromEndpoints (9 / 10) (11 / 10)
+reductionThresholdBall = exactBall (11 / 10)
+reductionCombinedBall = reductionBudgetBall + reductionBudgetRightBall
+
+reductionWidenedBall :: Maybe (Ball Rational)
+reductionWidenedBall = fmap (\r -> widenBall r reductionBudgetBall) (maybePositive (1 / 10 :: Rational))
+
+reductionNegativeBudgetRejected :: Bool
+reductionNegativeBudgetRejected = case maybePositive (-(1 / 10) :: Rational) of
+  Nothing -> True
+  Just _ -> False
+
 checks :: [Check]
 checks =
   [ Check "independent local restriction agrees with fused NumHask.Array evaluation" (restrict maps tensor == expectedRestriction && fusedRestriction == expectedRestriction),
@@ -671,7 +875,126 @@ checks =
       (case scalarDecideResults of [Refuted (CutObserved c name zs zt)] -> c == cut [0] && name == "archimedean-absolute" && (zs, zt) == (1, 4); _ -> False),
     Check
       "non-commuting pair observed price gap is a strict lower bound on full family price spread and mutant sum fails"
-      (nonCommGap == 2 && nonCommGap < familyLedgerSpread && nonCommLeftBits + nonCommRightBits > familyLedgerSpread)
+      (nonCommGap == 2 && nonCommGap < familyLedgerSpread && nonCommLeftBits + nonCommRightBits > familyLedgerSpread),
+    Check
+      "Reduction check kinds compose by max Exact < Bounded < Inexact"
+      (weaken Exact Bounded == Bounded && weaken Bounded Inexact == Inexact && weaken Exact Inexact == Inexact && weaken Inexact Exact == Inexact && Exact < Bounded && Bounded < Inexact),
+    Check
+      "Reduction valuation-sum bound and equality Holds on unique minimum of 1/2 + 1/4"
+      ( case ( runReduction valuationSumReduction (ValuationAtLeastMinimum 2 [1 / 2, 1 / 4]),
+               runReduction valuationSumReduction (ValuationEqualsMinimum 2 [1 / 2, 1 / 4])
+             ) of
+          (ExactCheck (Holds boundReport), ExactCheck (Holds equalityReport)) ->
+            valuationSumValuation boundReport == Just (-2)
+              && valuationMinimumValuation boundReport == Just (-2)
+              && valuationMinimumCount boundReport == 1
+              && valuationSumValuation equalityReport == Just (-2)
+          _ -> False
+      ),
+    Check
+      "Reduction ultrametric mutant non-unique minimum equality is Inconclusive while bound holds"
+      ( case ( runReduction valuationSumReduction (ValuationAtLeastMinimum 2 [1 / 2, 1 / 2]),
+               runReduction valuationSumReduction (ValuationEqualsMinimum 2 [1 / 2, 1 / 2])
+             ) of
+          (ExactCheck (Holds _), ExactCheck (Inconclusive report)) ->
+            valuationMinimumCount report == 2
+              && valuationReason report == Just (PremiseUnavailable "non-unique minimum")
+          _ -> False
+      ),
+    Check
+      "Reduction tampered overshooting valuation bound Refutes and unavailable premises are Inconclusive"
+      ( case ( runReduction valuationSumReduction (ValuationAtLeastValue 2 [1 / 2, 1 / 4] (-1)),
+               runReduction valuationSumReduction (ValuationAtLeastMinimum 4 [1 / 2]),
+               runReduction valuationSumReduction (ValuationAtLeastMinimum 2 [1 / 2, 0])
+             ) of
+          (ExactCheck (Refuted _), ExactCheck (Inconclusive noPrime), ExactCheck (Inconclusive zeroSummand)) ->
+            valuationReason noPrime == Just (PremiseUnavailable "non-prime modulus")
+              && valuationReason zeroSummand == Just (PremiseUnavailable "zero summand")
+          _ -> False
+      ),
+    Check
+      "Reduction valuation lifts Holds and Refuted back to source claims faithfully"
+      ( case ( runReduction valuationSumReduction (ValuationAtLeastMinimum 2 [1 / 2, 1 / 4]),
+               runReduction valuationSumReduction (ValuationAtLeastValue 2 [1 / 2, 1 / 4] (-1))
+             ) of
+          (ExactCheck held@(Holds heldReport), ExactCheck refuted@(Refuted refutedReport)) ->
+            liftVerdict valuationSumReduction held == LiftedHolds (ValuationAtLeastMinimum 2 [1 / 2, 1 / 4]) heldReport
+              && liftVerdict valuationSumReduction refuted == LiftedRefuted (ValuationAtLeastValue 2 [1 / 2, 1 / 4] (-1)) refutedReport
+          _ -> False
+      ),
+    Check
+      "Reduction cut-flattening rank Holds and lifts total paired with matrixRankPoint law witness"
+      ( let claim = CutRankClaim (cut [0]) invarianceTensor 1
+         in case runReduction cutRankReduction claim of
+              ExactCheck held@(Holds report) ->
+                liftRefuted cutRankReduction report == Nothing
+                  && liftVerdict cutRankReduction held == LiftedHolds claim report
+                  && isHolds (checkLaw matrixRankPoint Normalised)
+              _ -> False
+      ),
+    Check
+      "Reduction cut-flattening one-sided lift turns target Refuted into Inconclusive Unlifted and bad cut Inconclusive"
+      ( let refutedClaim = CutRankClaim (cut [0]) invarianceTensor 2
+            badClaim = CutRankClaim (cut [9]) invarianceTensor 1
+         in case (runReduction cutRankReduction refutedClaim, runReduction cutRankReduction badClaim) of
+              (ExactCheck (Refuted report), ExactCheck (Inconclusive badReport)) ->
+                cutRankReportRank report == Just 1
+                  && liftRefuted cutRankReduction report == Nothing
+                  && liftVerdict cutRankReduction (Refuted report) == LiftedInconclusive report Unlifted
+                  && cutRankReportRank badReport == Nothing
+                  && cutRankReportReason badReport == Just (PremiseUnavailable "unobserved cut")
+                  && (case liftVerdict cutRankReduction (Inconclusive badReport) of LiftedInconclusive _ CheckInconclusive -> True; _ -> False)
+              _ -> False
+      ),
+    Check
+      "Reduction Probe colliding sample stays Probe while exhaustive F_5 cover Refutes and truncated cover is mutant Holds"
+      ( reductionCollidingProbe == probeHolds (PolynomialSample 5 [0] True)
+          && case reductionExhaustiveResult of
+            ExactCheck (Refuted payloads) -> payloads == [PolynomialSample 5 [4] False]
+            _ -> False
+          && case reductionTruncatedResult of
+            ExactCheck (Holds payloads) -> length payloads == 4 && all sampleAgrees payloads
+            _ -> False
+      ),
+    Check
+      "Reduction enclosure touching endpoints separate strict Inconclusive from non-strict Holds and reverse ordering Refutes"
+      ( checkExceeds (exactBall 1) (exactBall 1) == Inconclusive (BallPair (exactBall 1) (exactBall 1))
+          && checkAtLeast (exactBall 1) (exactBall 1) == Holds (BallPair (exactBall 1) (exactBall 1))
+          && case checkExceeds (exactBall 1) (exactBall 2) of Refuted _ -> True; _ -> False
+          && case checkExceeds (exactBall 2) (exactBall 1) of Holds _ -> True; _ -> False
+      ),
+    Check
+      "Reduction bounded Ball chain combines two Inconclusive intervals into Holds and rejects negative budget"
+      ( let leftClaim = BallExceedsClaim reductionBudgetBall reductionThresholdBall
+            rightClaim = BallExceedsClaim reductionBudgetRightBall reductionThresholdBall
+            combinedClaim = BallExceedsClaim reductionCombinedBall reductionThresholdBall
+         in lowerBall reductionBudgetBall == 9 / 10
+              && upperBall reductionBudgetBall == 11 / 10
+              && lowerBall reductionBudgetRightBall == 9 / 10
+              && upperBall reductionBudgetRightBall == 11 / 10
+              && case ( runReduction ballExceedsReduction leftClaim,
+                        runReduction ballExceedsReduction rightClaim,
+                        runReduction ballExceedsReduction combinedClaim
+                      ) of
+                (BoundedCheck (Inconclusive _), BoundedCheck (Inconclusive _), BoundedCheck held@(Holds pair)) ->
+                  ballLeft pair == reductionCombinedBall
+                    && ballRight pair == reductionThresholdBall
+                    && liftVerdict ballExceedsReduction held == LiftedHolds combinedClaim pair
+                _ -> False
+              && reductionNegativeBudgetRejected
+              && case reductionWidenedBall of
+                Just widened -> lowerBall widened == 4 / 5 && upperBall widened == 6 / 5
+                Nothing -> False
+      ),
+    Check
+      "Reduction tolerance checks use Ball radii memberBall/containsBall not lawEq and zero reciprocal is Inconclusive ZeroUnavailable"
+      ( case checkMember (1 / 2) (fromEndpoints 0 1) of Holds _ -> True; _ -> False
+          && case checkMember (3 / 2) (fromEndpoints 0 1) of Refuted _ -> True; _ -> False
+          && case checkContains (fromEndpoints 0 3) (fromEndpoints 1 2) of Holds _ -> True; _ -> False
+          && case checkContains (fromEndpoints 0 2) (fromEndpoints 1 3) of Refuted _ -> True; _ -> False
+          && fmap reciprocalReason (checkReciprocal (fromEndpoints 1 2)) == Holds Nothing
+          && fmap reciprocalReason (checkReciprocal (fromEndpoints (-1) 1)) == Inconclusive (Just ZeroUnavailable)
+      )
   ]
 
 main :: IO ()

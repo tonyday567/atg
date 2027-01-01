@@ -82,6 +82,7 @@ library
     ATG.Pressure
     ATG.Price
     ATG.Rank
+    ATG.Reduction
     ATG.Restriction
     ATG.SliceRank
     ATG.Spectral
