@@ -174,8 +174,9 @@ data Reduction (k :: CheckKind) c b payload = Reduction
     liftRefuted :: payload -> Maybe c
   }
 
--- | Why a reduced verdict did not lift back to the source. This vocabulary is
--- shared with the 'ATG.Spectral.LawWitness' split: 'Unlifted' means the
+-- | Why a reduced verdict did not lift back to the source. The zero-crossing
+-- constructors match 'ATG.Spectral.LawReason' ('OutsideFiniteBasis',
+-- 'UndefinedCoordinate') and 'ATG.Spectral.ZeroCrossing': 'Unlifted' means the
 -- reduction declared no source edge, 'OutsideFiniteBasis' means a boundary
 -- element (for example a log-basis bottom) is deliberately outside the finite
 -- chart, 'UndefinedCoordinate' means the domain has no distinguished zero

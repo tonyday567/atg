@@ -6,6 +6,7 @@
 module Main (main) where
 
 import ATG
+import ATG.Reduction qualified as R
 import Circuit.Channel (Step (..))
 import Circuit.Shared (Pick (..), Schedule (..), sharedBy)
 import Circuit.Syntax qualified as CS
@@ -1012,7 +1013,7 @@ checks =
           && fromLogBasis (logBasisZero :: LogBasis Rational) == Nothing
           && fromLogBasis (logBasisFinite (3 :: Rational)) == Just 3
           && fromLogBasis (logBasisFinite (0 / 0 :: Double)) == Nothing
-          && fmap logBasisReason (crossLogBasis (logBasisZero :: LogBasis Rational)) == Inconclusive (Just OutsideFiniteBasis)
+          && fmap logBasisReason (crossLogBasis (logBasisZero :: LogBasis Rational)) == Inconclusive (Just R.OutsideFiniteBasis)
           && fmap logBasisReason (crossLogBasis (logBasisFinite (3 :: Rational))) == Holds Nothing
       )
   ]
