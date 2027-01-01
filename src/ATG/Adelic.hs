@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Rational heights, product-formula arithmetic and adelic comparison witnesses.
 --
 -- Source ⟜ Sutherland, /Number Theory I/, Definitions 1.2 and 1.7 and

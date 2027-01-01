@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Pressure over cuts (Birch and Swinnerton-Dyer Conjecture, Definition 8.40).
 --
 -- The BSD proof adapts arithmetic tensor geometry: "In arithmetic tensor

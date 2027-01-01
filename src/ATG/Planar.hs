@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Planar placement geometry and bounds for compatible spectral measurements.
 -- Two-dimensional only: 'NumHask.Space.Point.Point' is planar and
 -- 'NumHask.Space.Convex.meanWidthPlanar' is the planar mean width

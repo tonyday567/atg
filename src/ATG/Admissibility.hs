@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Exact finite-instance checking for dyadic admissibility.
 --
 -- Paper I, Definition 2.1

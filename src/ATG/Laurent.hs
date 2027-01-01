@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Laurent polynomials with exact integer exponents, local Euler factors and
 -- certified Euler-product truncations.
 --

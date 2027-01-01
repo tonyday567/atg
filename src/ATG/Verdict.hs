@@ -1,6 +1,3 @@
-{-# LANGUAGE DeriveTraversable #-}
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Three-way verdicts for claim evaluators: a certificate, a counterexample,
 -- or an unsettled finite check.
 --

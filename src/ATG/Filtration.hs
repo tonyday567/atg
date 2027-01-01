@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Vanishing-order filtrations, polynomial orbit tests and evaluation grids.
 -- Source ⟜ Paper XIII's simultaneous filtration comparison and [MO], Theorem
 -- 7.3; see perelman2026-atg-book.md:4725-4744. Those global theorems remain

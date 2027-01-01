@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Free exponential rings with canonical exact equality.
 --
 -- An element is an integer polynomial in generators and exponential factors.

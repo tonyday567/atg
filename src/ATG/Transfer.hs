@@ -1,6 +1,3 @@
-{-# LANGUAGE DeriveTraversable #-}
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Quadratic field traces, arithmetic transfer and uniform-certificate budgets.
 -- Source ⟜ Paper I, Theorem 16.3 and the certificate constructions of §16.
 module ATG.Transfer

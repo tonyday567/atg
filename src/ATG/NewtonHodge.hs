@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Newton polygons of integer polynomials, Hodge polygons from weight
 -- multiplicities, and the exact comparison Newton above Hodge.
 --

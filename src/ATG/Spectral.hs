@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Stable smooth maxima, entropy bounds and finite spectral certificates.
 --
 -- A weak spectral valuation @ζ : v -> q@ is multiplicative on tensor products

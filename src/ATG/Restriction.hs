@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Finite functional screening for asymptotic-restriction obstructions.
 --
 -- Screening a finite sample of weights cannot prove a universal inequality

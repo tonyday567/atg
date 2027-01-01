@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Exact restriction-and-sum compressions and their spectral price bounds.
 --
 -- Source ⟜ arithmetic tensor geometry [AT] @main.tex:279-298@ and

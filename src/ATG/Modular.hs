@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Elementary modular-comparison constructions.
 -- Source ⟜ Paper I, §§5–8 and Theorem 8.1. Geometric extension and modular
 -- spectral planes are cited inputs, not constructions in this module.

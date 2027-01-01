@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Value tensors, masked digits and normalized-excess formulas.
 -- Source ⟜ Paper I's value-tensor application; see the worked digit examples
 -- in perelman2026-atg-book.md:5609-5630. Prime-excess and adelic-comparison

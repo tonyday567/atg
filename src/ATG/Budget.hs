@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Fixed-instance certified-estimate budget checks.
 --
 -- Paper I, Theorem 2.2 (@preprints/The-arithmetic-tensor-curve-December-30-2026/I/paper.tex:1173-1202@)

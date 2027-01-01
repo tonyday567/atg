@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Certified channel steps on circuits' 'Step': the certificate ledger
 -- ('Cert' = exact log-price 'Price') rides in the channel lane alongside body
 -- state, and the interface lane carries the data.

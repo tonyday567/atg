@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Arithmetic slice-rank bounds, conjugate transfer and the encoded diagonal counterexample.
 -- Source ⟜ the arithmetic slice-rank theorem in perelman2026-atg-book.md:3399-3428.
 module ATG.SliceRank

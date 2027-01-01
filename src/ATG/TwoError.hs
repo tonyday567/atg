@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Exact two-error decompositions and shared arithmetic error bounds.
 -- Source ⟜ Paper I, §§7–8, including Example 8.3 and Theorem 8.4.
 module ATG.TwoError

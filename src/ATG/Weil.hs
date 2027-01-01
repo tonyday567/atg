@@ -1,5 +1,3 @@
-{-# LANGUAGE RebindableSyntax #-}
-
 -- | Point counts, Frobenius characteristic polynomials and exact purity
 -- certificates for curves over finite fields.
 --
