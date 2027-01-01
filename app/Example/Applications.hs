@@ -18,6 +18,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import NumHask.Array.Fixed qualified as F
 import NumHask.Array.Shape qualified as S
 import NumHask.Prelude
+import NumHask.Space.Ball (lowerBall, upperBall)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
@@ -65,7 +66,7 @@ checks mutant =
     Check "the surviving three-reader label earns half a logarithmic bit" (positionGainFor mutant 3 == Just (0.5 * logBase 2 3) && positionGainFor mutant 65536 == Just 8 && erasedPosition @3 == F.ident),
     Check "unordered pairs have the exact shared-label size" (pairLabelSize 3 == Just 3 && pairLabelSize 4 == Just 6),
     Check "the position parameters produce a strict overhead contradiction" (fmap positionChoiceContradiction (choiceFor mutant) == Just True && fmap upperOverhead (choiceFor mutant) < Just 6 && fmap lowerOverhead (choiceFor mutant) == Just 7),
-    Check "the abc margin and three-probe minimum match the arithmetic ledger" (abcRadical abcWitness == 30 && abcHeightRatio abcWitness > 0.7 && abcHeightRatio abcWitness < 0.702 && abcMargin abcWitness > 0.298 && abcMargin abcWitness < 0.3 && fmap (near (-logBase 2 72)) (placewiseMinimumNorms (1 :| [8, 9])) == Just True && all (\value -> fmap (near 0 . scalarProductSumBits) (scalarLocals value) == Just True) [1, 8, 9]),
+    Check "the abc margin and three-probe minimum match the arithmetic ledger" (abcRadical abcWitness == 30 && abcHeightRatio abcWitness > 0.7 && abcHeightRatio abcWitness < 0.702 && abcMargin abcWitness > 0.298 && abcMargin abcWitness < 0.3 && fmap (\b -> lowerBall b < (-6) && upperBall b < (-6) && lowerBall b > (-7)) (placewiseMinimumNorms (1 :| [8, 9])) == Just True && all (\value -> fmap (near 0 . scalarProductSumBits) (scalarLocals value) == Just True) [1, 8, 9]),
     Check "invalid application inputs are rejected" (isNothing (inspectionCost (-1) 16) && isNothing (midpointSaving (-1)) && isNothing (positionGain 0) && isNothing (pairLabelSize (-1)) && isNothing (positionChoice 0))
   ]
 

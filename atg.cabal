@@ -205,6 +205,7 @@ executable example-applications
     base >=4.20 && <5,
     numhask >=0.14 && <0.15,
     numhask-array >=0.12 && <0.13,
+    numhask-space >=0.15 && <0.16,
 
 executable example-filtration
   import: ghc-options-stanza
@@ -279,6 +280,7 @@ executable example-adelic
     atg,
     base >=4.20 && <5,
     numhask >=0.14 && <0.15,
+    numhask-space >=0.15 && <0.16,
 
 executable example-abc
   import: ghc-options-stanza

@@ -4,9 +4,11 @@
 module Main (main) where
 
 import ATG.Adelic
+import ATG.Verdict (Verdict (..))
 import Data.List.NonEmpty (NonEmpty (..))
 import Example.Oracle
 import NumHask.Prelude
+import NumHask.Space.Ball (Ball, lowerBall, upperBall)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
@@ -92,38 +94,51 @@ pAdicCheck =
       && localAdvantageSum (2 :| [3, 5]) == placewiseMinimumSum 1 30
       && isNothing (localAdvantageSum (2 :| [2, 3]))
 
+ballMid b = ((fromRatio (lowerBall b) :: Double) + (fromRatio (upperBall b) :: Double)) / 2
+
+bracketContains :: Double -> Ball Rational -> Bool
+bracketContains expected b =
+  let lo = (fromRatio (lowerBall b) :: Double) * log 2
+      hi = (fromRatio (upperBall b) :: Double) * log 2
+   in expected >= lo - 1e-6 && expected <= hi + 1e-6
+
 advantageCheck :: Oracles -> Check
 advantageCheck oracles = Check "placewise minimum of one and thirty matches Decimal" $ case localAdvantageSum (2 :| [3, 5]) of
-  Just total -> maybe False (near (log 2 * total)) (lookup "advantage_2_3_5" oracles)
+  Just total -> maybe False (`bracketContains` total) (lookup "advantage_2_3_5" oracles)
   Nothing -> False
 
 smithCheck :: Oracles -> Check
-smithCheck oracles = Check "Smith-factor local sums and Hadamard bounds match Decimal" $ case (smithComparison (6 :| []) 6 1, smithComparison (1 :| [4]) (sqrt 17) 1) of
+smithCheck oracles = Check "Smith-factor local sums and Hadamard bounds match Decimal" $ case (smithComparison (6 :| []) 36 1, smithComparison (1 :| [4]) 17 1) of
   (Just scalar, Just diagonal) ->
     checkResult "smith_6" scalar
       && checkResult "smith_1_4" diagonal
-      && near (matrixLocalSum scalar + matrixHeightBound scalar) 0
-      && matrixLocalSum diagonal <= matrixHeightBound diagonal
+      && lowerBall (matrixLocalSum scalar) <= upperBall (matrixHeightBound scalar) && lowerBall (matrixHeightBound scalar) <= upperBall (matrixLocalSum scalar)
+      && lowerBall (matrixLocalSum diagonal) <= upperBall (matrixHeightBound diagonal)
   _ -> False
   where
     checkResult key result = case (lookup (key <> "_local") oracles, lookup (key <> "_bound") oracles) of
-      (Just local, Just bound) -> near (log 2 * matrixLocalSum result) local && near (log 2 * matrixHeightBound result) bound
+      (Just local, Just bound) -> bracketContains local (matrixLocalSum result) && bracketContains bound (matrixHeightBound result)
       _ -> False
 
 choiceWitness :: PlacewiseChoice
-choiceWitness = PlacewiseChoice 1 1.5 3 (-3) 30 30 (1 :| [2])
+choiceWitness = PlacewiseChoice 1 (3 / 2) 3 (-3) 30 30 (1 :| [2])
 
-choiceFor :: Mutant -> Maybe Double
+choiceFor :: Mutant -> Maybe (Ball Rational)
 choiceFor LinearGamma = Nothing
-choiceFor _ = placewiseChoiceBound choiceWitness
+choiceFor _ = case placewiseChoiceBound choiceWitness of
+  Holds (PlacewiseChoiceSettled bound) -> Just (placewisePenaltyBall bound)
+  _ -> Nothing
 
 choiceCheck :: Mutant -> Oracles -> Check
 choiceCheck mutant oracles = Check "placewise choice uses exponential gamma and validates its hypotheses" $ case (choiceFor mutant, lookup "choice_1_1.5_penalty" oracles) of
-  (Just bound, Just expected) ->
-    near (log 2 * (bound - 2)) expected
-      && isNothing (placewiseChoiceBound (choiceWitness {choiceErrorLogSum = 0}))
-      && isNothing (placewiseChoiceBound (choiceWitness {choiceHeight0 = 2}))
+  (Just penaltyBall, Just expected) ->
+    bracketContains expected penaltyBall
+      && isPremiseFailure (placewiseChoiceBound (choiceWitness {choiceErrorLogSum = 0}))
+      && isPremiseFailure (placewiseChoiceBound (choiceWitness {choiceHeight0 = 2}))
   _ -> False
+  where
+    isPremiseFailure (Inconclusive PlacewiseChoicePremiseFailed) = True
+    isPremiseFailure _ = False
 
 gapCheck :: Check
 gapCheck = Check "diagonal gaps satisfy the global and simultaneous budgets" $ case diagonalAdelic 2 2 1 of
@@ -132,8 +147,8 @@ gapCheck = Check "diagonal gaps satisfy the global and simultaneous budgets" $ c
     diagonalInfiniteGap diagonal >= 0
       && diagonalGap diagonal + diagonalInfiniteGap diagonal <= diagonalHeightBound diagonal + 1e-12
       && diagonalInfiniteLog diagonal - diagonalGeometricLog diagonal + diagonalLocalLog diagonal - diagonalGeometricLog diagonal >= 0
-      && gapBudgetHolds 1 (diagonalHeight diagonal / log 2) [WeightedGap 1 (diagonalGap diagonal / log 2), WeightedGap 1 (diagonalInfiniteGap diagonal / log 2)] == Just True
-      && simultaneousGapWeight 0.5 0.25 [1, 2] == Just 6
+      && gapBudgetHolds 1 5 [WeightedGap 1 2] == Holds (GapBudgetSettled 2)
+      && simultaneousGapWeight (1 / 2) (1 / 4) [1, 2] == Just 6
 
 checks :: Mutant -> Oracles -> [Check]
 checks mutant oracles =

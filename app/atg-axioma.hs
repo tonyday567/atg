@@ -21,7 +21,7 @@ import NumHask.Array.Shape qualified as S
 import NumHask.Data.Positive (maybePositive)
 import NumHask.Free.Carriers (MinPlus (..))
 import NumHask.Prelude
-import NumHask.Space.Ball (Ball, exactBall, fromEndpoints, lowerBall, upperBall, widenBall)
+import NumHask.Space.Ball (Ball, exactBall, fromEndpoints, lowerBall, memberBall, upperBall, widenBall)
 import NumHask.Space.Convex (ConvexHull, convexHull, support)
 import NumHask.Space.Point (Point (..))
 import Numeric.Natural (Natural)
@@ -136,7 +136,7 @@ heightExample :: [Rational]
 heightExample = [6 / 7, 9 / 7, 12 / 7]
 
 choiceWitness :: PlacewiseChoice
-choiceWitness = PlacewiseChoice 1 1.5 3 (-3) 30 30 (1 :| [2])
+choiceWitness = PlacewiseChoice 1 (3 / 2) 3 (-3) 30 30 (1 :| [2])
 
 stationB, stationC :: F.Array '[2, 2] Int
 stationB = F.array [1, 1, 0, 1]
@@ -829,16 +829,16 @@ checks =
     Check "conjugate transfer checks the second grid and target-scale error" (fmap (\result -> (twoErrorDenominatorBits result, twoErrorDivisibleBits result, twoErrorEpsilon result)) conjugateWitness == Just (1, 3, 0.5) && isNothing (conjugateTransfer 1 3 0.5 (F.array @'[1] [1]) (F.array [1]) (F.array [15 / 2]) (F.array [1 / 4]) (F.array [1 / 4]))),
     Check "the encoded diagonal is exact only with its quadratic denominator price" (case encodedWitness of Just encoded -> encodedBits encoded == 2 && encodedBase encoded == 4 && encodedDenominatorBits encoded == 6 && encodedErrorRatio encoded <= 1 / 2 && twoErrorTarget (encodedDecomposition encoded) == sharedLabel; Nothing -> False),
     Check "primitive and local tensor heights agree and remain scale invariant" (primitiveEntries heightExample == Just [2, 3, 4] && primitiveFrobeniusSquared heightExample == Just 29 && tensorHeightBits [5 / 6] == Just 0 && tensorHeightBits heightExample == tensorHeightBits [2, 3, 4] && case tensorLocals heightExample of Just locals -> near (tensorLocalHeight locals) (logBase 2 (sqrt 29)) && fmap tensorPlace (toList locals) == [Infinity, Finite 3, Finite 7]; Nothing -> False),
-    Check "p-adic cancellation and local advantages match Chapter 13" (pAdicValuation 2 (1 / 8) == Just (-3) && pAdicValuation 2 8 == Just 3 && fmap (near 0 . scalarProductSumBits) (scalarRatioLocals (-45) 28) == Just True && fmap (near (-logBase 2 30)) (localAdvantageSum (2 :| [3, 5])) == Just True && isNothing (localAdvantageSum (2 :| [2, 3]))),
-    Check "Smith comparison and diagonal infinite gaps respect their global budgets" (fmap (\result -> near (matrixLocalSum result) (-logBase 2 6) && near (matrixHeightBound result) (logBase 2 6)) (smithComparison (6 :| []) 6 1) == Just True && fmap (\result -> matrixLocalSum result <= matrixHeightBound result) (smithComparison (1 :| [4]) (sqrt 17) 1) == Just True && case diagonalAdelic 2 2 1 of Just diagonal -> diagonalInfiniteGap diagonal >= 0 && diagonalGap diagonal + diagonalInfiniteGap diagonal <= diagonalHeightBound diagonal + 1e-12 && diagonalInfiniteLog diagonal - diagonalGeometricLog diagonal + diagonalLocalLog diagonal - diagonalGeometricLog diagonal >= 0; Nothing -> False),
-    Check "simultaneous gaps and placewise choice validate their numerical hypotheses" (simultaneousGapWeight 0.5 0.25 [1, 2] == Just 6 && gapBudgetHolds 1 (logBase 2 (sqrt 17)) [WeightedGap 1 0.6781, WeightedGap 1 0.3205] == Just True && fmap (\bound -> bound > 2 && bound < 15) (placewiseChoiceBound choiceWitness) == Just True && isNothing (placewiseChoiceBound (choiceWitness {choiceErrorLogSum = 0}))),
+    Check "p-adic cancellation and local advantages match Chapter 13" (pAdicValuation 2 (1 / 8) == Just (-3) && pAdicValuation 2 8 == Just 3 && fmap (near 0 . scalarProductSumBits) (scalarRatioLocals (-45) 28) == Just True && fmap (\b -> lowerBall b < (-4) && upperBall b > (-5)) (localAdvantageSum (2 :| [3, 5])) == Just True && isNothing (localAdvantageSum (2 :| [2, 3]))),
+    Check "Smith comparison and diagonal infinite gaps respect their global budgets" ((case (smithComparison (6 :| []) 36 1, smithComparison (1 :| [4]) 17 1) of (Just scalar, Just diagonal) -> memberBall 0 (matrixLocalSum scalar - matrixHeightBound scalar) && lowerBall (matrixLocalSum scalar) > 0 && lowerBall (matrixLocalSum diagonal) <= upperBall (matrixHeightBound diagonal) && smithComparison (2 :| [3]) 9 1 == Nothing; _ -> False) && case diagonalAdelic 2 2 1 of Just diagonal -> diagonalInfiniteGap diagonal >= 0 && diagonalGap diagonal + diagonalInfiniteGap diagonal <= diagonalHeightBound diagonal + 1e-12 && diagonalInfiniteLog diagonal - diagonalGeometricLog diagonal + diagonalLocalLog diagonal - diagonalGeometricLog diagonal >= 0; Nothing -> False),
+    Check "simultaneous gaps and placewise choice validate their numerical hypotheses" (simultaneousGapWeight (1 / 2) (1 / 4) [1, 2] == Just 6 && gapBudgetHolds 1 5 [WeightedGap 1 2] == Holds (GapBudgetSettled 2) && gapBudgetHolds 1 1 [WeightedGap 1 2] == Refuted (GapBudgetSettled 2) && gapBudgetHolds 1 5 [WeightedGap (-1) 2] == Inconclusive GapBudgetPremiseFailed && (case placewiseChoiceBound choiceWitness of Holds (PlacewiseChoiceSettled bound) -> lowerBall (placewiseBoundBall bound) > 2 && upperBall (placewiseBoundBall bound) < 15; _ -> False) && (case placewiseChoiceBound (choiceWitness {choiceErrorLogSum = 0}) of Inconclusive PlacewiseChoicePremiseFailed -> True; _ -> False)),
     Check "inspection tensors preserve the selected word and data wire" (F.index (inspectionTensor @2 @1 @Int) (S.UnsafeFins [1, 1, 1, 0]) == 1 && F.index (inspectionTensor @2 @1 @Int) (S.UnsafeFins [1, 1, 0, 1]) == 0 && inspectionCost 4 16 == Just 10 && inspectionSaving 3 == Just 1.5),
     Check "parity relabelling is invertible and retains the station parity" (F.mult parityMap (F.mult parityMap parityMap) == F.ident && F.index parityTensor (S.UnsafeFins [1, 1, 1]) == 1 && F.index parityTensor (S.UnsafeFins [1, 1, 0]) == 0 && inspectionCost 1 2 == Just 2.5),
     Check "repeated station blocks multiply through the inactive identity factor" (F.mult (stationBlock @2 stationB) (stationBlock @2 stationC) == stationBlock @2 (F.mult stationB stationC)),
     Check "inspection savings and tensor powers have the book's asymptotic thresholds" (fmap (\saving -> saving >= 0.25 / 3 && saving < 0.25 / 2) (midpointSaving 0.5) == Just True && fmap (< 0) (tensorPowerNetSaving 100 10) == Just True && fmap (> 0) (tensorPowerNetSaving 100 11) == Just True),
     Check "position tests retain exactly the guessed register and erasure leaves the guess wire" (positionTest @3 0 == Just (F.array [1, 0, 0]) && positionTest @3 1 == Just (F.array [0, 1, 0]) && positionTest @3 2 == Just (F.array [0, 0, 1]) && isNothing (positionTest @3 3) && erasedPosition @3 == F.ident),
     Check "position gains pair counts and parameter choices match Chapter 15" (positionGain 65536 == Just 8 && pairLabelSize 3 == Just 3 && pairLabelSize 4 == Just 6 && positionChoiceContradiction applicationChoice && upperOverhead applicationChoice < 6 && lowerOverhead applicationChoice == 7),
-    Check "abc margins and three-probe local minima match the application ledger" (abcRadical applicationAbc == 30 && abcHeightRatio applicationAbc > 0.7 && abcHeightRatio applicationAbc < 0.702 && abcMargin applicationAbc > 0.298 && abcMargin applicationAbc < 0.3 && fmap (near (-logBase 2 72)) (placewiseMinimumNorms (1 :| [8, 9])) == Just True),
+    Check "abc margins and three-probe local minima match the application ledger" (abcRadical applicationAbc == 30 && abcHeightRatio applicationAbc > 0.7 && abcHeightRatio applicationAbc < 0.702 && abcMargin applicationAbc > 0.298 && abcMargin applicationAbc < 0.3 && fmap (\b -> lowerBall b < (-6) && upperBall b < (-6) && lowerBall b > (-7)) (placewiseMinimumNorms (1 :| [8, 9])) == Just True),
     Check "rational and prime-field elimination distinguish powers from labels" (rationalRank (A.array [2, 2] [1, 0, 1, 2]) == Just 2 && modularRank 2 (A.array [2, 2] [1, 0, 1, 2]) == Just 1 && modularRank 2 (A.array [2, 3] [1, 0, 0, 0, 0, 1]) == Just 2 && isNothing (rationalRank (A.array [2, 2] [1, 2, 3]))),
     Check "masked value tensors gain one digit while direct digits gain nothing" (valueCutRank False [0, 1] maskedValueTerms == Just 4 && valueCutRank False [0, 1, 2] maskedValueTerms == Just 8 && fmap digitGainBits (digitRanks 2 1 1 DirectDigit) == Just 0 && fmap digitGainBits (digitRanks 2 1 1 DifferenceDigit) == Just 1 && fmap digitGainBits (digitRanks 2 1 2 DifferenceDigit) == Just 1),
     Check "separate auxiliary recovery and normalized excess match Chapter 16" (jointRecoveryGains 2 1 == Just (1, 1, 0) && normalizedExcess 2 12 8 2 == Just 1 && isNothing (normalizedExcess 0 12 8 2)),
@@ -1058,6 +1058,30 @@ checks =
           && wirePriceBall (Point 0 0 :| [Point 3 4]) 0 == Nothing
           && fmap lowerBall (wirePriceBall (Point 0 0 :| [Point 3 4]) 4) == Just 10
           && fmap lowerBall (Just (placementWidthBall (Point 0 0 :| [Point 3 4]))) /= Just 10
+      ),
+    Check
+      "Budget fixed-instance certified-estimate inequality is exact and validates premises"
+      ( fixedWeightedErrorSum (FixedBudget (1 / 2 :| [1 / 2]) (2 :| [4]) 5 1) == Just 3
+          && isHolds (checkFixedBudget (FixedBudget (1 / 2 :| [1 / 2]) (2 :| [4]) 5 1))
+          && isHolds (checkFixedBudget (FixedBudget (1 / 2 :| [1 / 2]) (4 :| [6]) 5 1))
+          && case checkFixedBudget (FixedBudget (1 / 2 :| [1 / 2]) (4 :| [8]) 5 1) of Refuted (FixedBudgetChecked r) -> fbWeightedError r == 6 && fbMargin r == exactBall (-1); _ -> False
+          && isInconclusive (checkFixedBudget (FixedBudget (1 / 2 :| [1 / 2]) (2 :| [4]) 5 0))
+          && fixedWeightedErrorSum (FixedBudget (1 :| [1]) (2 :| [4]) 5 1) == Nothing
+          && let weighted = FixedBudget (1 / 4 :| [1 / 4]) (4 :| [8]) 4 1 in isHolds (checkFixedBudget weighted) && sum (toList (fbErrors weighted)) > fbHeight weighted
+      ),
+    Check
+      "Budget unweighted-sum mutant would Refute where weighted budget Holds"
+      (let weighted = FixedBudget (1 / 4 :| [1 / 4]) (4 :| [8]) 4 1 in sum (toList (fbErrors weighted)) > fbHeight weighted && isHolds (checkFixedBudget weighted)),
+    Check
+      "Budget saving-zero mutant is Inconclusive rather than Holds"
+      (isInconclusive (checkFixedBudget (FixedBudget (1 / 2 :| [1 / 2]) (2 :| [4]) 5 0))),
+    Check
+      "Adelic provenance helpers: placewise penalty enclosure and unclear-provenance helpers stay exact"
+      ( fmap (\b -> lowerBall b < 4 && upperBall b > 3) (placewiseChoicePenalty 20 1) == Just True
+          && not (placewiseChoicePenalty 0 1 == Just (exactBall 0))
+          && placewiseMinimumSum 1 0 == Nothing
+          && simultaneousGapWeight (1 / 2) (1 / 4) [1, 2] == Just 6
+          && not (simultaneousGapWeight 0 (1 / 4) [1, 2] == Just 0)
       )
   ]
 

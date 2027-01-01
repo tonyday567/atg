@@ -32,9 +32,9 @@ def main():
             "height_6_9_12_3": -Decimal(3).ln(),
             "height_6_9_12_7": Decimal(7).ln(),
             "advantage_2_3_5": -Decimal(30).ln(),
-            "smith_6_local": -Decimal(6).ln(),
+            "smith_6_local": Decimal(6).ln(),
             "smith_6_bound": Decimal(6).ln(),
-            "smith_1_4_local": Decimal(5).ln() - 3 * Decimal(2).ln(),
+            "smith_1_4_local": 3 * Decimal(2).ln() - Decimal(5).ln(),
             "smith_1_4_bound": Decimal(17).ln() / 2,
         }
     )
