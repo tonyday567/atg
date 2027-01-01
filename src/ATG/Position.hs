@@ -4,6 +4,7 @@
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | Hidden-position tensors, exact local tests and position-counting bounds.
+-- Source ⟜ Paper I, Definition 2.5 and the hidden-position application of §16.
 module ATG.Position
   ( PositionShape,
     PositionTestShape,

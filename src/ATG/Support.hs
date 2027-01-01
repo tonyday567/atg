@@ -4,6 +4,8 @@
 {-# LANGUAGE TypeApplications #-}
 
 -- | Fixed-basis support polytopes and Strassen marginal-entropy approximations.
+-- Source ⟜ Strassen, /The asymptotic spectrum of tensors/ (1988), support
+-- functionals; fixed-basis values are not a basis-independent minimum proof.
 module ATG.Support
   ( SupportClaim (..),
     SupportEvaluation (..),

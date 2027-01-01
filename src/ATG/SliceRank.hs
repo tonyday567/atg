@@ -1,6 +1,7 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Arithmetic slice-rank bounds, conjugate transfer and the encoded diagonal counterexample.
+-- Source ⟜ the arithmetic slice-rank theorem in perelman2026-atg-book.md:3399-3428.
 module ATG.SliceRank
   ( SliceRankBound (..),
     sliceErrorLevel,
@@ -72,7 +73,8 @@ groupedSliceCost dimension slices
   where
     result = logBase 2 (fromIntegral dimension) + logBase 2 (fromIntegral slices) + 1.5 * logBase 2 3
 
--- | The unit-equilateral planar lower bound used in Chapter 12.
+-- | The unit-equilateral planar lower bound used in the arithmetic slice-rank
+-- proof (perelman2026-atg-book.md:3413-3428).
 slicePlanarBound :: Integer -> Double -> Maybe Double
 slicePlanarBound dimension errorLevel
   | dimension < 1 || not (finite errorLevel) || errorLevel < 0 || errorLevel >= 1 = Nothing
@@ -94,7 +96,8 @@ naiveSliceRankBound dimension errorLevel = makeBound dimension errorLevel powerE
     powerExponent = 1 / 3 - 3 * errorLevel
     realBound = fromIntegral dimension ** powerExponent / 3
 
--- | Chapter 12's orientation-grouped bound @d^(1/2-9t/2)/27@.
+-- | The orientation-grouped bound @d^(1/2-9t/2)/27@ from the arithmetic
+-- slice-rank theorem (perelman2026-atg-book.md:3399-3428).
 --
 -- >>> fmap sliceIntegerBound (sliceRankBound 1099511627776 (1 / 18))
 -- Just 38

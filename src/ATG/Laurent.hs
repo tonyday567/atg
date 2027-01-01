@@ -16,24 +16,10 @@
 -- and @k e_k = sum_{i=1..k} (-1)^(i-1) p_i e_{k-i}@. These are exact
 -- coefficient oracles for 'inverseSeries', 'newtonPowerSums' and 'expSeries'.
 --
--- Validity boundary ⟜ Euler factors multiply by divisor convolution, so
--- coefficients are multiplicative on coprime indices. The supplied prime set
--- is finite: a place not supplied contributes the unit factor and its
--- reciprocal coefficients are zero, so 'eulerCoefficients' returns an honest
--- truncated product over the supplied places, not a completed L-function.
--- Incomplete prime coverage must be treated as 'Inconclusive' as a statement
--- about the full product rather than as an authoritative truncated L-function;
--- a 'Holds' verdict from 'certifyEuler' certifies agreement only over the
--- supplied oracle, and the computed series running out yields 'Inconclusive'
--- at the first missing index.
---
--- Oracle ledger ⟜ L1–L5 in /home/tony/coffee/loom/atg-oracle-ledger.md.
--- L1/L3 are witnessed by the exact reciprocal/log-form doctests and examples;
--- L2 by 'newtonPowerSums'; L4 was a gap at ledger time because only unit
--- factors @[1,-1]@ were tested, and the non-unit factor doctest in
--- 'eulerCoefficients' below witnesses coprime multiplicativity; L5 is
--- witnessed by 'certifyEuler' (short computed series 'Inconclusive') with the
--- missing-place zero-coefficient caveat documented below.
+-- Validity boundary (L1–L5) ⟜ 'eulerCoefficients' is a finite product over
+-- supplied places; missing places contribute the unit factor. 'certifyEuler'
+-- compares only the supplied oracle and returns 'Inconclusive' when the
+-- computed series ends; neither result constructs a completed L-function.
 module ATG.Laurent
   ( Laurent,
     laurent,

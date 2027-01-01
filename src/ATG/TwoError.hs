@@ -1,6 +1,7 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Exact two-error decompositions and shared arithmetic error bounds.
+-- Source ⟜ Paper I, §§7–8, including Example 8.3 and Theorem 8.4.
 module ATG.TwoError
   ( TwoError (..),
     twoError,
@@ -87,8 +88,9 @@ twoError denominatorBits divisibleBits eps target approximation divisible normEr
   where
     epsilonRational = toRatio eps
 
--- | Chapter 8's rank-one approximation to the identity. Its smallest general
--- denominator bound is @q(n-1)@ bits.
+-- | Paper I Example 8.3's rank-one approximation to the identity. Its smallest
+-- general denominator bound is @q(n-1)@ bits; see also
+-- perelman2026-atg-book.md:2380-2414.
 --
 -- >>> let Just impostor = rankOneImpostor @4 3
 -- >>> twoErrorDenominatorBits impostor
@@ -138,7 +140,8 @@ nearestDivisible divisibleBits value
           (whole, remainder) = P.divMod n d
        in if 2 * remainder >= d then whole + 1 else whole
 
--- | Norm, denominator and surviving rates shared by Chapters 9 and 10.
+-- | Norm, denominator and surviving rates for Paper I's two-error and refined
+-- bounds (Theorem 7.3 and §8).
 data ErrorRates = ErrorRates
   { normPenalty :: Double,
     denominatorPenalty :: Double,
@@ -179,7 +182,7 @@ data RankBound = RankBound
   }
   deriving (Eq, Show)
 
--- | Evaluate Chapter 8's theorem for an independently established flattening
+-- | Evaluate Paper I Theorem 8.4 for an independently established flattening
 -- rank @r@. Negative approximation bounds are clamped to zero.
 --
 -- >>> rankBound 100 1 9 0.1

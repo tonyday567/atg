@@ -4,6 +4,8 @@
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | Independent local restriction and diagonal direct sums for fixed-shape tensors.
+-- Source ⟜ Paper I, Definitions 2.3 and 2.5 (flattening, restriction and
+-- diagonal constructions).
 module ATG.Tensor
   ( LocalMaps (..),
     SomeTensor (..),

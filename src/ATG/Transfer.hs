@@ -2,6 +2,7 @@
 {-# LANGUAGE RebindableSyntax #-}
 
 -- | Quadratic field traces, arithmetic transfer and uniform-certificate budgets.
+-- Source ⟜ Paper I, Theorem 16.3 and the certificate constructions of §16.
 module ATG.Transfer
   ( Quadratic (..),
     conjugate,
@@ -99,9 +100,9 @@ quadraticEmbeddings (Quadratic a b) = (a + rootTwo * b, a - rootTwo * b)
   where
     rootTwo = sqrt 2
 
--- | Construct the two-error decomposition from Chapter 11. The radical
--- coefficient cancels from the norm error, so only the target, integer
--- coefficient array and integral approximant are needed.
+-- | Construct the quadratic-transfer two-error decomposition (Paper I,
+-- Theorem 16.3). The radical coefficient cancels from the norm error, so only
+-- the target, integer coefficient array and integral approximant are needed.
 --
 -- >>> let Just transfer = quadraticTransfer (F.array @'[1] [1]) (F.array [1]) (F.array [1])
 -- >>> (twoErrorDenominatorBits transfer, twoErrorDivisibleBits transfer, twoErrorEpsilon transfer)

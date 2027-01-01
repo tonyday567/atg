@@ -1,7 +1,9 @@
 {-# LANGUAGE RebindableSyntax #-}
 
--- | Value tensors, masked digits and normalized-excess formulas from Chapter 16.
--- The prime-excess and adelic-comparison theorems remain cited inputs.
+-- | Value tensors, masked digits and normalized-excess formulas.
+-- Source ⟜ Paper I's value-tensor application; see the worked digit examples
+-- in perelman2026-atg-book.md:5609-5630. Prime-excess and adelic-comparison
+-- theorems are cited inputs rather than results proved here.
 module ATG.Value
   ( labelMatrix,
     labelRank,
@@ -136,8 +138,9 @@ jointRecoveryGains base m = case digitRanks base m 1 DifferenceDigit of
   where
     gain = logBase 2 (fromIntegral base)
 
--- | Chapter 16's normalized excess @(Jq(T+)-H(T)-Blow)/n@.
--- The output count must be positive and every measurement must be finite.
+-- | Evaluate the normalized excess @(Jq(T+)-H(T)-Blow)/n@ for the cited
+-- value-tensor application. The output count must be positive and every
+-- measurement must be finite.
 --
 -- >>> normalizedExcess 2 12 8 2
 -- Just 1.0

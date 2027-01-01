@@ -4,6 +4,8 @@
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | Bitwise inspection, repeated station blocks and parity tests.
+-- Source ⟜ Paper I, §16 field-trace and certificate constructions; this module
+-- supplies finite bitwise witnesses, not the cited global comparison theorems.
 module ATG.Inspection
   ( InspectionShape,
     inspectionTensor,

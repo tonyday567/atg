@@ -20,27 +20,12 @@
 -- LMFDB traces can supplement it, but no external oracle dependency lives in
 -- the tree (W8).
 --
--- Validity boundary ⟜ exact purity is genus one. In higher genus purity is a
--- modulus condition on all roots of the zeta numerator, which needs certified
--- root isolation that is not here; 'certifyGenusOne' and 'certifyPurity' check
--- the genus-one numerator shape, functional equation and Hasse bound. A
--- non-prime modulus is 'Inconclusive' because the finite-field premise is not
--- established, and a numerator whose degree is not two is 'Inconclusive'
--- because it is outside the genus-one shape (W7); a degree-two numerator with
--- wrong leading/constant coefficients or a wrong trace is 'Refuted'.
--- 'isSupersingularTrace' / 'isSupersingularCurve' answer the @p >= 5@
--- equivalence @a_p = 0@ iff supersingular, and return 'Nothing' outside prime
--- @p >= 5@ where other criteria apply (N5).
---
--- Oracle ledger ⟜ W1–W8 and N5 in /home/tony/coffee/loom/atg-oracle-ledger.md.
--- W1, W2 and W5 are witnessed by exact integer enumeration, numerator and
--- Hasse doctests plus the Frobenius example; W3 is 'zetaDenominator' /
--- 'zetaSeries' / 'zetaFunctional' with exact rational witnesses; W4 is
--- 'extensionCount' / 'extensionCounts' with the independent @F_{q^2}@ count
--- in @atg-axioma@; W6 exact arithmetic is deliberate; W7 is the genus-one
--- boundary (out-of-shape numerators are 'Inconclusive'); W8 is deliberate;
--- N5 is 'isSupersingularTrace' / 'isSupersingularCurve' plus the cross-module
--- slope witness in @atg-axioma@.
+-- Validity boundary (W1–W8, N5) ⟜ exact genus-one checks only; higher-genus
+-- purity needs certified root isolation that is not provided here. Non-prime
+-- moduli and non-degree-two numerators are 'Inconclusive'; invalid degree-two
+-- certificates are 'Refuted'. Supersingularity checks apply only at prime
+-- @p >= 5@ and return 'Nothing' elsewhere. Canonical sources are Snowden,
+-- Theorems 2–6, and Oort, cited above.
 module ATG.Weil
   ( Curve (..),
     countPoints,
@@ -119,9 +104,6 @@ traceOfFrobenius c@(Curve p _ _) = p + one - countPoints c
 characteristicPolynomial :: Curve -> [Integer]
 characteristicPolynomial c@(Curve p _ _) = [one, negate (traceOfFrobenius c), p]
 
-ipow :: Integer -> Int -> Integer
-ipow x n = P.foldl (*) one (P.replicate n x)
-
 -- | The functional equation for a zeta numerator: for a degree-@d@ polynomial
 -- @P(T) = sum a_j T^j@ the symmetry is @a_j p^{d/2} = a_{d-j} p^j@ for every
 -- @j@, checked in exact rationals. Odd degree or missing terms fail.
@@ -139,10 +121,10 @@ functionalEquation p poly
   | otherwise = P.all holds [0 .. d]
   where
     d = P.length poly - 1
-    half = d `P.div` 2
+    halfDegree = d `P.div` 2
     holds j =
-      (fromIntegral (poly P.!! j) :: Rational) * fromIntegral (ipow p half)
-        == fromIntegral (poly P.!! (d - j)) * fromIntegral (ipow p j)
+      (fromIntegral (poly P.!! j) :: Rational) * fromIntegral (p ^+ fromIntegral halfDegree)
+        == fromIntegral (poly P.!! (d - j)) * fromIntegral (p ^+ fromIntegral j)
 
 -- | Hasse's criterion @a^2 <= 4p@, squared to stay in Z. This is the genus-one
 -- form of root purity; the source bound is @|a| <= 2 sqrt(q)@ (oracle ledger
